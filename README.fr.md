@@ -128,4 +128,4 @@ Les issues et pull requests sont les bienvenues. Avant de proposer une modificat
 
 ## Licence
 
-À définir par l'auteur — voir [`docs/PUBLIER.md`](docs/PUBLIER.md), étape « Licence ». Sans licence, personne d'autre n'a le droit de réutiliser le code.
+Copyright © 2026 l3ryx9. Git-Push est un logiciel libre sous [GNU General Public License v3.0](LICENSE) (GPL-3.0-only), sans aucune garantie. Si tu distribues une version modifiée, tu dois publier son code source sous la même licence. Les composants tiers gardent leur propre licence : voir [docs/LICENCES_TIERCES.md](docs/LICENCES_TIERCES.md).

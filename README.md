@@ -1,18 +1,27 @@
 🇬🇧 English · 🇫🇷 [Français](README.fr.md)
 
-# Git-Push
+# Git-Push — Git client, code editor and AI coding agent for Android
 
-**A full Git client in your pocket, with an AI agent that edits your code for you.**
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+![Platform: Android](https://img.shields.io/badge/platform-Android-3DDC84)
+![Built with Expo](https://img.shields.io/badge/Expo-React%20Native-000020)
 
-Git-Push is an Android app (Expo / React Native) that clones your repositories straight onto your phone, lets you edit, sync and publish them — no computer needed. An AI agent (Gemini, GPT or Claude, using your own API key) can read the project, edit files, create new repositories, write GitHub Actions workflows and automatically fix a failing build.
+**Git-Push is an open-source Android Git client and mobile IDE: clone, code, commit and push from your phone, no computer needed.**
 
-> The whole Git engine runs **on the phone** (isomorphic-git). No middleman server: the app talks directly to GitHub, GitLab or Gitea, and to your AI provider.
+- **Git for Android**: clone, pull, push, branches, merge conflicts, stash, rebase, cherry-pick, line-by-line staging, SSH and HTTPS.
+- **GitHub, GitLab, Gitea and Forgejo**: issues, pull requests, GitHub Actions and GitLab CI runs.
+- **Mobile code editor and terminal**: HTML/CSS/JavaScript preview, plus git, Node.js (npm) and Python (pip) on arm64 phones.
+- **AI coding agent** (Gemini, OpenAI GPT or Claude, with your own API key): reads the project, edits files and shows every diff before applying it.
+
+> The Git engine runs **on the phone** (isomorphic-git). No middleman server: the app talks directly to your Git host and your AI provider.
+
+📚 [Documentation](#documentation) · ⚖️ [License](#license) · 📦 [Install](#install-the-app)
 
 ---
 
 ## Terminal
 
-Chaque dépôt a un terminal qui exécute de vraies commandes, sans root. L'APK construit par GitHub Actions y ajoute **git, Node.js (npm) et Python (pip)** sur les téléphones arm64. Voir [docs/TERMINAL.md](docs/TERMINAL.md).
+Each repository has a terminal that runs real commands, without root. The APK built by GitHub Actions adds **git, Node.js (npm) and Python (pip)** on arm64 phones. Details and limits (in French): [docs/TERMINAL.md](docs/TERMINAL.md).
 
 ## Editor and search
 
@@ -52,7 +61,7 @@ Not included: highlighting while typing (colors show in reading mode). Details a
 Space used by each repository (and cleanup of leftovers from interrupted clones), one-tap checks (storage, secure vault, Git, network), a recent-errors log and a report you can share.
 
 ### Languages
-Français, English, Español, 中文, Русский.
+English, Français, Español, Deutsch, Português, Italiano, Русский, 中文, 日本語.
 
 ---
 
@@ -130,6 +139,27 @@ docs/           guides (APK build, accessibility, publishing)
 
 Issues and pull requests are welcome. Before proposing a change, `npm test` must pass. To report a bug, attach the **report** from Profile tab → Maintenance (it contains no key or token).
 
+## Documentation
+
+| | Guide | Language |
+|---|---|---|
+| 📦 | [Build the APK on GitHub](docs/BUILD_APK.en.md) ([French](docs/BUILD_APK.md)) | EN / FR |
+| 🔑 | [Signing key, from a phone](docs/SIGNATURE.md) | FR |
+| 🌿 | [Advanced Git and SSH](docs/GIT_AVANCE.md) | FR |
+| 📝 | [Code editor, search and preview](docs/EDITEUR.md) | FR |
+| 💻 | [Terminal](docs/TERMINAL.md) | FR |
+| 🤖 | [AI agent and Bug Hunter](docs/AGENT_IA.md) | FR |
+| 🛡️ | [Security policy](SECURITY.md) and [latest security tests](docs/AUDIT_SECURITE_2026-12-31.md) | FR |
+| ♿ | [Accessibility service declaration](docs/ACCESSIBILITY_DECLARATION.md) | FR / EN |
+| 🚀 | [Publishing guide](docs/PUBLISHING.md) ([French](docs/PUBLIER.md)) | EN / FR |
+| 🗒️ | [Changelog](CHANGELOG.md) | FR |
+
+**Keywords:** Android Git client, GitHub client for Android, GitLab, Gitea, Forgejo, mobile IDE, code editor, terminal, AI coding agent, GitHub Actions, build APK on your phone, SSH, React Native, Expo.
+
 ## License
 
-To be set by the author — see [`docs/PUBLISHING.md`](docs/PUBLISHING.md), "License" step. Without a license, nobody else may reuse the code.
+Copyright © 2026 l3ryx9.
+
+Git-Push is free software, released under the [GNU General Public License v3.0 only](LICENSE) (GPL-3.0-only). You may use, study, modify and share it; if you distribute a modified version, you must publish its source code under the same license. It comes with **no warranty**.
+
+Third-party components keep their own licenses: see [docs/LICENCES_TIERCES.md](docs/LICENCES_TIERCES.md). The tools bundled in the terminal (git: GPL-2.0, Node.js: MIT, Python: PSF) are separate programs built from [termux-packages](https://github.com/termux/termux-packages).
