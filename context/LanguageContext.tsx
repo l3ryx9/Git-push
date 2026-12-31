@@ -3,9 +3,10 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import { AppState } from "react-native";
 
 import { GIT_I18N } from "@/constants/i18nGit";
+import { de, it, ja, pt } from "@/constants/i18nExtra";
 import { systemLang } from "@/utils/systemLang";
 
-export type LangCode = "fr" | "en" | "es" | "zh" | "ru";
+export type LangCode = "fr" | "en" | "es" | "zh" | "ru" | "de" | "pt" | "it" | "ja";
 
 export const LANGS: { code: LangCode; label: string; flag: string }[] = [
   { code: "fr", label: "Français", flag: "🇫🇷" },
@@ -13,6 +14,10 @@ export const LANGS: { code: LangCode; label: string; flag: string }[] = [
   { code: "es", label: "Español", flag: "🇪🇸" },
   { code: "zh", label: "中文", flag: "🇨🇳" },
   { code: "ru", label: "Русский", flag: "🇷🇺" },
+  { code: "de", label: "Deutsch", flag: "🇩🇪" },
+  { code: "pt", label: "Português", flag: "🇧🇷" },
+  { code: "it", label: "Italiano", flag: "🇮🇹" },
+  { code: "ja", label: "日本語", flag: "🇯🇵" },
 ];
 
 const LANG_KEY = "@gitcrush_lang";
@@ -700,7 +705,7 @@ const ru: Dict = {
   "settings.logoutAction": "Выйти",
 };
 
-const DICTS: Record<LangCode, Dict> = { fr, en, es, zh, ru };
+const DICTS: Record<LangCode, Dict> = { fr, en, es, zh, ru, de, pt, it, ja };
 
 interface LanguageContextType {
   lang: LangCode;
@@ -728,7 +733,7 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     AsyncStorage.getItem(LANG_KEY).then((v) => {
-      if (v && (["fr", "en", "es", "zh", "ru"] as string[]).includes(v)) {
+      if (v && LANGS.some((l) => l.code === v)) {
         setChoice(v as LangCode);
       }
     }).catch(() => {/**/});
@@ -745,7 +750,7 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
   const t = useCallback((key: string, vars?: Record<string, string | number>): string => {
     // Textes des écrans Git (fr + en) : les autres langues retombent sur l'anglais.
     const git = GIT_I18N[lang] ?? (lang === "fr" ? GIT_I18N.fr : GIT_I18N.en);
-    let str = DICTS[lang][key] ?? git[key] ?? (lang !== "fr" ? GIT_I18N.en[key] : undefined) ?? DICTS.fr[key] ?? GIT_I18N.fr[key] ?? key;
+    let str = DICTS[lang][key] ?? git[key] ?? (lang !== "fr" ? (DICTS.en[key] ?? GIT_I18N.en[key]) : undefined) ?? DICTS.fr[key] ?? GIT_I18N.fr[key] ?? key;
     if (vars) {
       for (const [k, v] of Object.entries(vars)) {
         str = str.split(`{${k}}`).join(String(v));

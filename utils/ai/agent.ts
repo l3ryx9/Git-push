@@ -699,7 +699,7 @@ export function toolsFor(mode: "chat" | "agent"): Tool[] {
 }
 
 export function systemPrompt(mode: "chat" | "agent", repoName: string, lang: string, freeTier = true): string {
-  const language = { fr: "français", en: "English", es: "español", zh: "中文", ru: "русский" }[lang] ?? "français";
+  const language = { fr: "français", en: "English", es: "español", zh: "中文", ru: "русский", de: "Deutsch", pt: "português", it: "italiano", ja: "日本語" }[lang] ?? "français";
   return [
     `Tu es l'assistant Git intégré à l'application mobile Git-Push. Dépôt ouvert : « ${repoName} ».`,
     `Réponds toujours en ${language}, de façon concise (écran de téléphone).`,

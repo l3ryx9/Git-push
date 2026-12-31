@@ -11,7 +11,7 @@ import { isSensitivePath } from "./pure";
 import { complete } from "./providers";
 import type { AiSettings } from "./settings";
 
-const LANG: Record<string, string> = { fr: "français", en: "English", es: "español", zh: "中文", ru: "русский" };
+const LANG: Record<string, string> = { fr: "français", en: "English", es: "español", zh: "中文", ru: "русский", de: "Deutsch", pt: "português", it: "italiano", ja: "日本語" };
 const lname = (lang: string) => LANG[lang] ?? "English";
 
 /** Diff textuel des fichiers donnés (HEAD → copie de travail), limité en taille. */
