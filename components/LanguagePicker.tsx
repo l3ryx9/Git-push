@@ -12,13 +12,13 @@ import { useColors } from "@/hooks/useColors";
  */
 export function LanguagePicker({ compact = true }: { compact?: boolean }) {
   const colors = useColors();
-  const { lang, setLang, t } = useI18n();
+  const { lang, isSystem, setLang, t } = useI18n();
   const [open, setOpen] = useState(false);
 
   const current = LANGS.find((l) => l.code === lang) ?? LANGS[0];
   const s = makeStyles(colors);
 
-  function pick(code: LangCode) {
+  function pick(code: LangCode | null) {
     setLang(code);
     setOpen(false);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {/**/});
@@ -44,19 +44,31 @@ export function LanguagePicker({ compact = true }: { compact?: boolean }) {
         <Pressable accessibilityRole="button" style={s.backdrop} onPress={() => setOpen(false)}>
           <Pressable accessibilityRole="button" style={s.sheet} onPress={(e) => e.stopPropagation()}>
             <Text style={s.sheetTitle}>{t("login.chooseLang")}</Text>
+            <Pressable accessibilityRole="button"
+              style={({ pressed }) => [
+                s.item,
+                isSystem && { backgroundColor: colors.greenBg },
+                pressed && { opacity: 0.7 },
+              ]}
+              onPress={() => pick(null)}
+            >
+              <Text style={s.flag}>📱</Text>
+              <Text style={s.itemLabel}>{t("settings.languageSystem")}</Text>
+              {isSystem && <Feather name="check" size={15} color={colors.accent} />}
+            </Pressable>
             {LANGS.map((l) => (
               <Pressable accessibilityRole="button"
                 key={l.code}
                 style={({ pressed }) => [
                   s.item,
-                  lang === l.code && { backgroundColor: colors.greenBg },
+                  !isSystem && lang === l.code && { backgroundColor: colors.greenBg },
                   pressed && { opacity: 0.7 },
                 ]}
                 onPress={() => pick(l.code)}
               >
                 <Text style={s.flag}>{l.flag}</Text>
                 <Text style={s.itemLabel}>{l.label}</Text>
-                {lang === l.code && <Feather name="check" size={15} color={colors.accent} />}
+                {!isSystem && lang === l.code && <Feather name="check" size={15} color={colors.accent} />}
               </Pressable>
             ))}
           </Pressable>

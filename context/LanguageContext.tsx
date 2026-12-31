@@ -1,7 +1,9 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { AppState } from "react-native";
 
 import { GIT_I18N } from "@/constants/i18nGit";
+import { systemLang } from "@/utils/systemLang";
 
 export type LangCode = "fr" | "en" | "es" | "zh" | "ru";
 
@@ -18,6 +20,7 @@ const LANG_KEY = "@gitcrush_lang";
 type Dict = Record<string, string>;
 
 const fr: Dict = {
+  "settings.languageSystem": "Langue du système",
   "safe.typeToConfirm": "Pour confirmer, recopiez exactement :",
   "safe.word": "SUPPRIMER",
   "safe.unavailable": "Vérification de sécurité indisponible : action annulée.",
@@ -158,6 +161,7 @@ const fr: Dict = {
 };
 
 const en: Dict = {
+  "settings.languageSystem": "System language",
   "safe.typeToConfirm": "To confirm, type exactly:",
   "safe.word": "DELETE",
   "safe.unavailable": "Security check unavailable: action cancelled.",
@@ -292,6 +296,7 @@ const en: Dict = {
 };
 
 const es: Dict = {
+  "settings.languageSystem": "Idioma del sistema",
   "safe.typeToConfirm": "Para confirmar, escribe exactamente:",
   "safe.word": "ELIMINAR",
   "safe.unavailable": "Verificación de seguridad no disponible: acción cancelada.",
@@ -426,6 +431,7 @@ const es: Dict = {
 };
 
 const zh: Dict = {
+  "settings.languageSystem": "跟随系统语言",
   "safe.typeToConfirm": "请完整输入以下内容以确认：",
   "safe.word": "删除",
   "safe.unavailable": "安全验证不可用：操作已取消。",
@@ -560,6 +566,7 @@ const zh: Dict = {
 };
 
 const ru: Dict = {
+  "settings.languageSystem": "Язык системы",
   "safe.typeToConfirm": "Для подтверждения введите точно:",
   "safe.word": "УДАЛИТЬ",
   "safe.unavailable": "Проверка безопасности недоступна: действие отменено.",
@@ -697,26 +704,40 @@ const DICTS: Record<LangCode, Dict> = { fr, en, es, zh, ru };
 
 interface LanguageContextType {
   lang: LangCode;
-  setLang: (l: LangCode) => void;
+  /** true : aucune langue choisie, l'application suit celle du système. */
+  isSystem: boolean;
+  /** null : revenir à la langue du système. */
+  setLang: (l: LangCode | null) => void;
   t: (key: string, vars?: Record<string, string | number>) => string;
 }
 
 const LanguageContext = createContext<LanguageContextType | null>(null);
 
 export function LanguageProvider({ children }: { children: React.ReactNode }) {
-  const [lang, setLangState] = useState<LangCode>("fr");
+  const [choice, setChoice] = useState<LangCode | null>(null);
+  const [system, setSystem] = useState<LangCode>(systemLang);
+  const lang = choice ?? system;
+
+  // La langue du système peut changer pendant que l'application est en arrière-plan.
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") setSystem(systemLang());
+    });
+    return () => sub.remove();
+  }, []);
 
   useEffect(() => {
     AsyncStorage.getItem(LANG_KEY).then((v) => {
       if (v && (["fr", "en", "es", "zh", "ru"] as string[]).includes(v)) {
-        setLangState(v as LangCode);
+        setChoice(v as LangCode);
       }
     }).catch(() => {/**/});
   }, []);
 
-  const setLang = useCallback((l: LangCode) => {
-    setLangState(l);
-    AsyncStorage.setItem(LANG_KEY, l).catch(() => {/**/});
+  const setLang = useCallback((l: LangCode | null) => {
+    setChoice(l);
+    const saved = l ? AsyncStorage.setItem(LANG_KEY, l) : AsyncStorage.removeItem(LANG_KEY);
+    saved.catch(() => {/**/});
   }, []);
 
   // `t` et la valeur du contexte ne changent qu'avec la langue : les écrans ne se
@@ -733,7 +754,10 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
     return str;
   }, [lang]);
 
-  const value = useMemo(() => ({ lang, setLang, t }), [lang, setLang, t]);
+  const value = useMemo(
+    () => ({ lang, isSystem: choice === null, setLang, t }),
+    [lang, choice, setLang, t],
+  );
 
   return (
     <LanguageContext.Provider value={value}>
