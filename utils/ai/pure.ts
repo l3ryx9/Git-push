@@ -273,6 +273,12 @@ export function isBlockingSecret(kind: string): boolean {
   return ["PRIVATE_KEY", "GITHUB", "GITLAB", "ANTHROPIC", "OPENAI", "AWS", "SLACK"].includes(kind);
 }
 
+/** La nouvelle version ajoute, retire ou remplace-t-elle un secret reconnu ? */
+export function secretsChanged(before: string, after: string): boolean {
+  const ids = (t: string) => findSecrets(t).map((h) => h.id).sort().join(",");
+  return ids(before) !== ids(after);
+}
+
 /** Fichiers qui ne doivent jamais être lus par l'IA (clés, mots de passe, environnements). */
 export function isSensitivePath(path: string): boolean {
   const name = (path.split("/").pop() ?? "").toLowerCase();

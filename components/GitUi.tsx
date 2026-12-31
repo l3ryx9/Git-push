@@ -40,10 +40,49 @@ export function describeError(e: any, t: T): string {
   const withNext = (message: string, next: string) => `${message}\n\n${t(next)}`;
   const files = (e?.data?.files ?? e?.data?.filepaths ?? []) as string[];
   switch (code) {
+    case "NothingToStash":
+    case "StashNeedsCommit":
+    case "StashMissing":
+    case "RewriteHasMerge":
+    case "RewriteNothingToSquash":
+    case "RewriteNeedsMessage":
+    case "RewriteTooLong":
+    case "HistoryChanged":
+    case "RewritePublished":
+    case "NothingToRewrite":
+    case "RebaseUnrelated":
+    case "BackupOtherBranch":
+    case "PickMerge":
+    case "PickAlready":
+    case "BranchExists":
+    case "FileChanged":
+      return t(`g.err.${code}`);
+    case "SshNoKey":
+    case "SshKeyExists":
+    case "SshHostRefused":
+    case "SshUnavailable":
+    case "SshTooBig":
+    case "SshAuth":
+    case "SshNetwork":
+      return t(`g.err.${code}`);
+    case "SshHostKey":
+    case "SshRemote":
+    case "SshError":
+      return t(`g.err.${code}`, { detail: String(e?.message ?? "").slice(0, 300) });
+    case "StashUnsupported":
+    case "StashFailed":
+    case "StashConflict":
+      return t(`g.err.${code}`, { files: files.slice(0, 5).join(", ") });
+    case "RewriteConflict":
+      return t("g.err.RewriteConflict", { files: files.slice(0, 5).join(", "), subject: String(e?.data?.subject ?? "") });
+    case "InvalidBranchName":
+      return t("g.err.invalidName");
     case "DirtyWorktree":
       return withNext(t("g.err.dirty"), "g.err.next.dirty");
     case "UntrackedOverwrite":
       return withNext(t("g.err.untrackedOverwrite", { files: files.slice(0, 5).join(", ") }), "g.err.next.dirty");
+    case "ConflictMarkers":
+      return t("g.err.conflictMarkers", { files: files.slice(0, 5).join(", ") });
     case "MergePending":
       return withNext(t("g.err.mergePending"), "g.err.next.merge");
     case "NoBranch":
@@ -72,6 +111,10 @@ export function describeError(e: any, t: T): string {
       return t("g.err.nothingToTag");
     case "UserCanceledError":
       return t("g.err.auth");
+    case "ExternalGitOp":
+      return t("g.err.externalGit");
+    case "TerminalBusy":
+      return t("g.err.terminalBusy");
     case "ContainerNotFound":
       return t("g.err.containerNotFound");
     case "NativeUnavailable":
@@ -764,6 +807,7 @@ export interface PromptField {
   placeholder?: string;
   initial?: string;
   secure?: boolean;
+  multiline?: boolean;
 }
 
 /** Remplace Alert.prompt (inexistant sur Android). */
@@ -802,6 +846,7 @@ export function PromptModal({
               value={values[f.key] ?? ""}
               placeholder={f.placeholder}
               secure={f.secure}
+              multiline={f.multiline}
               onChangeText={(v) => setValues((cur) => ({ ...cur, [f.key]: v }))}
             />
           ))}

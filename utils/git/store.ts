@@ -8,6 +8,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { getAccount, gitCredsFor } from "@/utils/accounts";
 import { getGitHubToken, getSecret, setSecret } from "@/utils/secrets";
 
+import { runSsh } from "./ssh";
+import { isSshUrl, webUrlOf } from "./sshPure";
 import type { Author, Creds, GitCtx, MergeState, Progress, SyncSummary } from "./engine";
 import { REPOS_PATH } from "./fs";
 import { createSerialUpdater, credentialHosts } from "./securityPure";
@@ -62,6 +64,7 @@ export const DEFAULT_SYNC: SyncSettings = {
 export const INTERVALS = [15, 30, 60, 180, 360, 720, 1440];
 
 const KEY = "@gitcrush_containers_v1";
+const CORRUPT_KEY = `${KEY}_corrupt`;
 
 /** Les mots de passe ne sont jamais écrits dans la liste des dépôts : ils vont dans le coffre du téléphone. */
 const PW = (id: string) => `gitcrush_pw_${id}`;
@@ -81,9 +84,11 @@ export async function loadContainers(force = false): Promise<Container[]> {
   // Relecture forcée (tâche d'arrière-plan) : on attend d'abord les écritures en cours,
   // sinon une version plus ancienne du stockage remplacerait la mémoire (AUDIT-014).
   if (force) await writeChain;
+  // Une lecture ratée ne doit JAMAIS devenir une liste vide gardée en mémoire : le
+  // prochain ajout l'enregistrait par-dessus la liste des dépôts existante.
   try {
     const raw = await AsyncStorage.getItem(KEY);
-    const parsed = raw ? (JSON.parse(raw) as Container[]) : [];
+    const parsed = await parseStored(raw);
     let legacy = false;
     memory = await Promise.all(
       parsed.map(async (c) => {
@@ -100,10 +105,31 @@ export async function loadContainers(force = false): Promise<Container[]> {
       })
     );
     if (legacy) void persist(memory).catch(() => undefined);
-  } catch {
-    memory = memory ?? [];
+  } catch (e) {
+    if (!memory) throw e;
   }
   return memory;
+}
+
+/**
+ * Liste abîmée (JSON illisible, entrée invalide) : le contenu brut est mis de côté
+ * AVANT toute réécriture, pour que rien ne soit perdu.
+ */
+async function parseStored(raw: string | null): Promise<Container[]> {
+  if (!raw) return [];
+  let list: unknown;
+  try {
+    list = JSON.parse(raw);
+  } catch {
+    list = null;
+  }
+  const valid = Array.isArray(list) ? (list.filter((c) => c && typeof c.id === "string") as Container[]) : [];
+  if (!Array.isArray(list) || valid.length !== list.length) {
+    // Si la mise de côté échoue, on abandonne : mieux vaut une erreur qu'une perte.
+    const previous = await AsyncStorage.getItem(CORRUPT_KEY);
+    await AsyncStorage.setItem(previous && previous !== raw ? `${CORRUPT_KEY}_${Date.now()}` : CORRUPT_KEY, raw);
+  }
+  return valid;
 }
 
 function persist(list: Container[]) {
@@ -173,6 +199,8 @@ export function hostOf(url: string): string {
  * ils ne doivent jamais être enregistrés en clair avec la liste des dépôts.
  */
 export function splitUrlCredentials(raw: string): { url: string; username?: string; password?: string } {
+  // SSH : « utilisateur@ » fait partie de l'adresse, ce n'est pas un secret.
+  if (isSshUrl(raw)) return { url: raw.trim() };
   const m = /^([a-z][a-z0-9+.-]*:\/\/)([^/@\s]+)@(.+)$/i.exec(raw.trim());
   if (!m) return { url: raw.trim() };
   const [user, ...rest] = m[2].split(":");
@@ -199,7 +227,8 @@ export function isPrivateHost(host: string): boolean {
 
 export function repoNameFromUrl(url: string): string {
   const clean = url.trim().replace(/\/+$/, "").replace(/\.git$/i, "");
-  return clean.split("/").pop() || "repo";
+  // « : » : forme courte git@hôte:depot.git, sans barre oblique.
+  return clean.split(/[/:]/).pop() || "repo";
 }
 
 export function defaultAuthFor(url: string): AuthMode {
@@ -222,7 +251,7 @@ export async function credsFor(c: Container): Promise<Creds> {
 /** Hôtes autorisés à recevoir les identifiants de ce dépôt (AUDIT-001). */
 export async function credHostsFor(c: Container): Promise<string[]> {
   const acc = c.auth === "account" ? await getAccount(c.accountId) : undefined;
-  return credentialHosts(c.auth, c.url, acc?.baseUrl);
+  return credentialHosts(c.auth, webUrlOf(c.url), acc?.baseUrl);
 }
 
 export async function ctxFor(c: Container, onProgress?: (p: Progress) => void): Promise<GitCtx> {
@@ -234,6 +263,7 @@ export async function ctxFor(c: Container, onProgress?: (p: Progress) => void): 
     remote: c.remote || "origin",
     insecure: !!c.insecureSsl,
     onProgress,
+    ssh: runSsh,
   };
 }
 

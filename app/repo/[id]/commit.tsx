@@ -5,11 +5,15 @@ import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-nati
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppBackground } from "@/components/AppBackground";
-import { Card, describeError, MONO, ScreenHeader, SectionTitle } from "@/components/GitUi";
+import { Btn, Card, describeError, MONO, ScreenHeader, SectionTitle } from "@/components/GitUi";
 import { useI18n } from "@/context/LanguageContext";
 import { useRepos } from "@/context/ReposContext";
 import { useColors } from "@/hooks/useColors";
+import { showAlert, showConfirm } from "@/utils/dialogs";
 import * as engine from "@/utils/git/engine";
+import { cherryPick } from "@/utils/git/history";
+import { isTerminalBusy } from "@/utils/terminal/busy";
+import { showToast } from "@/utils/toast";
 import type { Change } from "@/utils/git/engine";
 
 type Info = Awaited<ReturnType<typeof engine.readCommit>>;
@@ -40,6 +44,34 @@ export default function CommitScreen() {
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, oid]);
+
+  function pick() {
+    const branch = repos.get(id)?.branch ?? "HEAD";
+    showConfirm({
+      title: t("g.pick.button"),
+      message: t("g.pick.body", { branch }),
+      confirmText: t("g.op.pick"),
+      cancelText: t("msg.cancel"),
+      onConfirm: async () => {
+        try {
+          const res = await repos.run(id, "pick", (ctx) => {
+            if (isTerminalBusy(id)) throw engine.codeError("TerminalBusy");
+            return cherryPick(ctx, oid);
+          });
+          if (res.kind === "picked") showToast(t("g.pick.done"), "success", t("g.op.pick"));
+          else if (res.kind === "empty") showAlert(t("g.op.pick"), t("g.pick.empty"));
+          else {
+            await repos.update(id, { merge: res.merge });
+            showAlert(t("g.conflicts.title"), t("g.conflicts.found", { n: res.merge.conflicts.length }), [
+              { text: "OK", onPress: () => router.push({ pathname: "/repo/[id]/conflicts", params: { id } } as any) },
+            ]);
+          }
+        } catch (e) {
+          showAlert(t("g.op.pick"), describeError(e, t));
+        }
+      },
+    });
+  }
 
   const color = (k: Change["kind"]) => (k === "added" ? colors.accent : k === "deleted" ? colors.destructive : colors.warning);
   const icon = (k: Change["kind"]) => (k === "added" ? "plus-circle" : k === "deleted" ? "minus-circle" : "edit-3");
@@ -75,6 +107,9 @@ export default function CommitScreen() {
               </Pressable>
             ))}
           </Card>
+          {info.commit.parent.length < 2 ? (
+            <Btn label={t("g.pick.button")} icon="git-commit" onPress={pick} disabled={!!repos.busy[id]} loading={repos.busy[id] === "pick"} style={{ marginTop: 10 }} />
+          ) : null}
           <SectionTitle>{t("g.commit.files", { n: changes?.length ?? 0 })}</SectionTitle>
           <Card>
             {(changes ?? []).map((ch, i, arr) => (

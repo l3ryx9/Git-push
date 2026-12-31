@@ -10,11 +10,24 @@ Git-Push is an Android app (Expo / React Native) that clones your repositories s
 
 ---
 
+## Terminal
+
+Chaque dépôt a un terminal qui exécute de vraies commandes, sans root. L'APK construit par GitHub Actions y ajoute **git, Node.js (npm) et Python (pip)** sur les téléphones arm64. Voir [docs/TERMINAL.md](docs/TERMINAL.md).
+
+## Editor and search
+
+The code editor has file tabs, line numbers, a key bar (indent, undo/redo, brackets, comment, duplicate), auto-indent, word completion, a symbol list with "go to line", simple checks (invalid JSON, unmatched brackets) and a diff of your changes before saving. Repository search finds text or symbols, and can replace across files after a per-file preview.
+
+**HTML/CSS/JS preview** (▶ button): the page renders inside the app, unsaved edits included, with an error console. Internet is off by default.
+
+Not included: highlighting while typing (colors show in reading mode). Details and limits (in French): [docs/EDITEUR.md](docs/EDITEUR.md).
+
 ## What you can do
 
 ### Manage your repositories
-- **Clone** a repository (full, or *light*: latest state only, much faster and smaller) from GitHub, GitLab, Gitea / Forgejo or any HTTPS URL.
+- **Clone** a repository (full, or *light*: latest state only, much faster and smaller) from GitHub, GitLab, Gitea / Forgejo or any HTTPS or SSH URL.
 - **Commit and push**: status, staging, commit, push, pull, merge with conflict resolution, branches, remotes, history and readable diffs.
+- **Advanced Git**: stash, history rewriting, rebase, cherry-pick, line-by-line staging, SSH key — see [`docs/GIT_AVANCE.md`](docs/GIT_AVANCE.md) (French).
 - **Edit** files inside the app.
 - **Upload files or ZIPs** to GitHub, and delete repositories (Files tab).
 - **Issues, pull requests and runs** (GitHub Actions / GitLab CI) — browse and create.
@@ -25,7 +38,9 @@ Git-Push is an Android app (Expo / React Native) that clones your repositories s
 - Android: **Quick Settings tile**, home-screen **widget**, and sync when you open or leave **other apps** (for example your notes app) through an accessibility service that is **off by default** and never reads the screen — see [`docs/ACCESSIBILITY_DECLARATION.md`](docs/ACCESSIBILITY_DECLARATION.md).
 
 ### The AI agent ("AI Agent" tab)
-- Pick a repository and describe what you want: the agent explores the code, proposes changes and **shows every diff before applying it** ("Accept all" to go faster).
+- Pick a repository and describe what you want: the agent explores the code, proposes changes and **shows every diff before applying it**.
+- **Four permission levels**: Read, Propose, Edit, Run (each command approved one by one). Pushes, deletions and secrets always need your approval. Details (in French): `docs/AGENT_IA.md`.
+- **Bug Hunter**: a local check of the repository, then an AI fix if you ask for it.
 - **Creates a new repository** (local and/or on GitHub) and writes all the files of a project into it.
 - **Creates ready-to-use GitHub Actions workflows** (Android Kotlin APK, Expo APK, Node CI) and checks their YAML before pushing.
 - **Build auto-fix** (🔧 button): the app pushes your code, waits for GitHub Actions, sends the errors to the AI, applies the fix and tries again (3 attempts at most).
@@ -89,7 +104,7 @@ npm test                 # unit tests (Node 22.6+)
 
 ## Privacy and security
 
-- Your **GitHub tokens, AI API keys, passwords and account tokens** are kept in the phone's **secure vault** (Android Keystore), never in plain text. Older installs are migrated automatically.
+- Your **GitHub tokens, AI API keys, passwords, account tokens and SSH key** are kept in the phone's **secure vault** (Android Keystore), never in plain text. Older installs are migrated automatically.
 - No telemetry and no Git-Push server: the app sends nothing to its author.
 - **What goes to the AI provider**: the files the assistant reads and the diffs, only when you use AI. On a free quota, the provider may use this data to improve its products. **Do not use AI on repositories that contain secrets.**
 - The accessibility service (sync when other apps open) is optional, off by default, and never reads screen content.

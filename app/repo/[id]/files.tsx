@@ -15,6 +15,7 @@ import { listEntries, makeDir, movePath, pathExists, removePath, writeTextDeep, 
 import { repoDir } from "@/utils/git/store";
 import { safeRouteRelPath } from "@/utils/git/securityPure";
 import { showActionSheet } from "@/utils/actionSheet";
+import { closeUnder, moveTabs } from "@/utils/code/tabs";
 
 function formatSize(bytes: number) {
   if (bytes < 1024) return `${bytes} o`;
@@ -93,6 +94,7 @@ export default function FilesScreen() {
             destructive: true,
             onConfirm: async () => {
               await removePath(e.path);
+              closeUnder(id, rel(e));
               void load();
             },
           }),
@@ -130,7 +132,10 @@ export default function FilesScreen() {
       else if (p.kind === "file") {
         await writeTextDeep(target, "");
         router.push({ pathname: "/repo/[id]/editor", params: { id, path: path ? `${path}/${name}` : name } } as any);
-      } else if (p.entry) await movePath(p.entry.path, target);
+      } else if (p.entry) {
+        await movePath(p.entry.path, target);
+        moveTabs(id, rel(p.entry), path ? `${path}/${name}` : name);
+      }
       void load();
     } catch (e) {
       showAlert(t("g.files.new"), describeError(e, t));

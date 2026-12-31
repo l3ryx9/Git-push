@@ -10,11 +10,20 @@ Git-Push est une application Android (Expo / React Native) qui clone tes dépôt
 
 ---
 
+## Éditeur et recherche
+
+L'éditeur de code propose des onglets, des numéros de ligne, une barre de touches (indentation, annuler/rétablir, parenthèses, commentaire, duplication), l'indentation automatique, la complétion de mots, la liste des symboles avec « aller à la ligne », des vérifications simples (JSON invalide, parenthèse orpheline) et le diff de tes modifications avant d'enregistrer. La recherche du dépôt trouve du texte ou des symboles, et remplace dans plusieurs fichiers après un aperçu fichier par fichier.
+
+**Aperçu HTML/CSS/JS** (bouton ▶) : la page s'affiche dans l'application, saisies non enregistrées comprises, avec une console d'erreurs. Internet est coupé par défaut.
+
+Non inclus : la coloration pendant la frappe (les couleurs apparaissent en lecture). Détails et limites : [docs/EDITEUR.md](docs/EDITEUR.md).
+
 ## Ce que tu peux faire
 
 ### Gérer tes dépôts
-- **Cloner** un dépôt (complet ou *léger* : dernier état seulement, bien plus rapide et petit), depuis GitHub, GitLab, Gitea / Forgejo ou n'importe quelle URL HTTPS.
+- **Cloner** un dépôt (complet ou *léger* : dernier état seulement, bien plus rapide et petit), depuis GitHub, GitLab, Gitea / Forgejo ou n'importe quelle URL HTTPS ou SSH.
 - **Valider et envoyer** : statut, indexation, commit, push, pull, fusion avec résolution de conflits, branches, remotes, historique et diffs lisibles.
+- **Git avancé** : mise de côté, réécriture de l'historique, rebase, cherry-pick, indexation ligne par ligne, clé SSH — voir [`docs/GIT_AVANCE.md`](docs/GIT_AVANCE.md).
 - **Éditer** les fichiers dans l'app.
 - **Envoyer des fichiers ou des ZIP** vers GitHub, et supprimer des dépôts (onglet Fichiers).
 - **Issues, pull requests et exécutions** (GitHub Actions / CI GitLab) consultables et créables.
@@ -25,7 +34,9 @@ Git-Push est une application Android (Expo / React Native) qui clone tes dépôt
 - Android : **tuile des Réglages rapides**, **widget** d'écran d'accueil et synchro au lancement ou à la fermeture d'**autres applications** (par exemple ton application de notes) via un service d'accessibilité **désactivé par défaut** et sans lecture de l'écran — voir [`docs/ACCESSIBILITY_DECLARATION.md`](docs/ACCESSIBILITY_DECLARATION.md).
 
 ### L'agent IA (onglet « Agent IA »)
-- Choisis un dépôt, décris ce que tu veux : l'agent explore le code, propose les modifications et **te montre chaque diff avant de l'appliquer** (« Tout accepter » pour aller plus vite).
+- Choisis un dépôt, décris ce que tu veux : l'agent explore le code, propose les modifications et **te montre chaque diff avant de l'appliquer**.
+- **Quatre niveaux** : Lire, Proposer, Modifier, Exécuter (commandes validées une par une). Envois, suppressions et secrets demandent toujours ton accord. Détails : `docs/AGENT_IA.md`.
+- **Bug Hunter** : contrôle local du dépôt, puis correction par l'IA si tu le demandes.
 - **Crée un nouveau dépôt** (local et/ou GitHub) et y écrit tous les fichiers d'un projet.
 - **Crée des workflows GitHub Actions** prêts à l'emploi (APK Android Kotlin, APK Expo, CI Node) et vérifie leur YAML avant le push.
 - **Auto-correction du build** (bouton 🔧) : l'app pousse le code, attend GitHub Actions, envoie les erreurs à l'IA, applique la correction, recommence (3 essais maximum).
@@ -89,7 +100,7 @@ npm test                 # tests unitaires (Node 22.6+)
 
 ## Confidentialité et sécurité
 
-- Tes **tokens GitHub, clés API IA, mots de passe et jetons de comptes** sont stockés dans le **coffre sécurisé du téléphone** (Android Keystore), jamais en clair. Les anciennes installations sont migrées automatiquement.
+- Tes **tokens GitHub, clés API IA, mots de passe, jetons de comptes et clé SSH** sont stockés dans le **coffre sécurisé du téléphone** (Android Keystore), jamais en clair. Les anciennes installations sont migrées automatiquement.
 - Aucune télémétrie, aucun serveur Git-Push : l'app n'envoie rien à son auteur.
 - **Ce qui part vers le fournisseur d'IA** : les fichiers que l'assistant lit et les diffs, uniquement quand tu utilises l'IA. Sur un quota gratuit, le fournisseur peut utiliser ces données pour améliorer ses produits. **N'utilise pas l'IA sur des dépôts contenant des secrets.**
 - Le service d'accessibilité (synchro au lancement d'autres apps) est optionnel, désactivé par défaut, et ne lit jamais le contenu de l'écran.

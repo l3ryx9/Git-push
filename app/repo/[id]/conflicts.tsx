@@ -73,7 +73,7 @@ export default function ConflictsScreen() {
       await repos.run(id, "commit", (ctx) => engine.finishMerge(ctx, m));
       await repos.update(id, { merge: null });
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
-      showAlert(t("g.conflicts.title"), t("g.conflicts.done"), [{ text: "OK", onPress: () => router.back() }]);
+      showAlert(t("g.conflicts.title"), t(m.kind === "pick" ? "g.pick.finished" : "g.conflicts.done"), [{ text: "OK", onPress: () => router.back() }]);
     } catch (e) {
       showAlert(t("g.conflicts.title"), describeError(e, t));
     } finally {
@@ -83,8 +83,8 @@ export default function ConflictsScreen() {
 
   function abort() {
     showConfirm({
-      title: t("g.conflicts.abortTitle"),
-      message: t("g.conflicts.abortBody"),
+      title: t(m.kind === "pick" ? "g.pick.abortTitle" : "g.conflicts.abortTitle"),
+      message: t(m.kind === "pick" ? "g.pick.abortBody" : "g.conflicts.abortBody"),
       confirmText: t("g.conflicts.abort"),
       cancelText: t("msg.cancel"),
       destructive: true,
@@ -137,7 +137,7 @@ export default function ConflictsScreen() {
         </Card>
         <Text style={{ color: colors.mutedForeground, fontSize: 11, marginTop: 8, lineHeight: 16 }}>{t("g.conflicts.editHint")}</Text>
         <Btn
-          label={remaining.length ? t("g.conflicts.remaining", { n: remaining.length }) : t("g.conflicts.finish")}
+          label={remaining.length ? t("g.conflicts.remaining", { n: remaining.length }) : t(m.kind === "pick" ? "g.pick.finish" : "g.conflicts.finish")}
           icon="git-merge"
           variant="primary"
           disabled={remaining.length > 0 || finishing || working !== null}

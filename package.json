@@ -55,19 +55,20 @@
     "zod-validation-error": "^3.4.0"
   },
   "dependencies": {
+    "buffer": "^6.0.3",
+    "expo": "~54.0.36",
+    "expo-background-task": "~1.0.0",
+    "expo-crypto": "~15.0.0",
     "expo-document-picker": "~14.0.8",
     "expo-file-system": "~19.0.23",
+    "expo-secure-store": "~15.0.0",
+    "expo-task-manager": "~14.0.0",
+    "isomorphic-git": "^1.27.1",
     "jszip": "^3.10.1",
-    "expo": "~54.0.36",
     "react": "19.1.0",
     "react-native": "0.81.5",
-    "isomorphic-git": "^1.27.1",
-    "buffer": "^6.0.3",
-    "expo-background-task": "~1.0.0",
-    "expo-task-manager": "~14.0.0",
-    "expo-crypto": "~15.0.0",
-    "yaml": "^2.6.0",
-    "expo-secure-store": "~15.0.0"
+    "react-native-webview": "13.15.0",
+    "yaml": "^2.6.0"
   },
   "engines": {
     "node": ">=22.6.0"

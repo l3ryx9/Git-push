@@ -61,6 +61,7 @@ export default function RepoScreen() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [forge, setForge] = useState<ForgeRef | null>(null);
   const [showAdvancedSync, setShowAdvancedSync] = useState(false);
+  const [lfs, setLfs] = useState(false);
 
   React.useEffect(() => {
     if (c) forgeFromUrl(c.url, c.accountId).then(setForge).catch(() => setForge(null));
@@ -79,10 +80,11 @@ export default function RepoScreen() {
         const b = await engine.currentBranch(ctx.dir);
         const st = await engine.getStatus(ctx.dir);
         const counts = b ? await engine.aheadBehind(ctx.dir, b, ctx.remote) : null;
-        return { b, st, counts };
+        return { b, st, counts, lfs: (await engine.lfsTracked(ctx.dir)).length > 0 };
       });
       setBranch(res.b);
       setStatus(res.st);
+      setLfs(res.lfs);
       setAb(res.counts);
       setLoadError(null);
     } catch (e) {
@@ -201,7 +203,7 @@ export default function RepoScreen() {
     const msg = message.trim();
     if (!msg) return showAlert(t("g.commit.title"), t("g.commit.needMessage"));
     if (!staged.length) return showAlert(t("g.commit.title"), t("g.commit.nothingStaged"));
-    const run = () =>
+    const doCommit = () =>
       void act(
         "commit",
         () => repos.run(id, "commit", (ctx) => engine.commitStaged(ctx, msg)),
@@ -210,6 +212,22 @@ export default function RepoScreen() {
           showToast(t("g.feedback.done"), "success", t("g.op.commit"));
         }
       );
+    // Fichiers que Git LFS devrait porter : on prévient avant de les enregistrer tels quels.
+    const run = () =>
+      void repos
+        .read(id, (ctx) => engine.lfsStagedAsPlain(ctx.dir, staged.map((x) => x.path)))
+        .then((plain) => {
+          if (!plain.length) return doCommit();
+          showConfirm({
+            title: t("g.lfs.commitTitle"),
+            message: t("g.lfs.commitBody", { files: plain.slice(0, 6).join(", ") }),
+            confirmText: t("g.lfs.commitAnyway"),
+            cancelText: t("msg.cancel"),
+            destructive: true,
+            onConfirm: doCommit,
+          });
+        })
+        .catch((e) => showAlert(t("g.commit.title"), describeError(e, t)));
     // Contrôle des secrets dans ce qui va être enregistré (la valeur n'est jamais affichée).
     // « busy » pendant le contrôle : un double appui ne crée pas deux commits.
     void repos
@@ -293,6 +311,12 @@ export default function RepoScreen() {
           <View style={[s.banner, { borderColor: colors.warning }]}>
             <Feather name="wifi-off" size={15} color={colors.warning} />
             <Text style={[s.bannerText, { color: colors.warning }]}>{t("g.repo.retryBanner")}</Text>
+          </View>
+        ) : null}
+        {lfs ? (
+          <View style={[s.banner, { borderColor: colors.warning }]}>
+            <Feather name="alert-circle" size={15} color={colors.warning} />
+            <Text style={[s.bannerText, { color: colors.warning }]}>{t("g.lfs.banner")}</Text>
           </View>
         ) : null}
         {loadError ? <Text style={{ color: colors.destructive, marginTop: 10, fontSize: 12 }}>{loadError}</Text> : null}
@@ -473,8 +497,11 @@ export default function RepoScreen() {
           ) : null}
           <NavRow icon="eye" label={t("g.preview.title")} onPress={() => go("preview")} />
           <NavRow icon="folder" label={t("g.nav.files")} onPress={() => go("files")} />
+          <NavRow icon="terminal" label={t("g.term.title")} onPress={() => go("terminal")} />
           <NavRow icon="search" label={t("g.search.title")} onPress={() => go("search")} />
           <NavRow icon="git-commit" label={t("g.nav.commits")} onPress={() => go("commits")} />
+          <NavRow icon="archive" label={t("g.stash.title")} onPress={() => go("stash")} />
+          <NavRow icon="layers" label={t("g.rw.title")} onPress={() => go("rewrite")} />
           <NavRow icon="git-branch" label={t("g.nav.branches")} value={branch ?? undefined} onPress={() => go("branches")} />
           <NavRow icon="tag" label={t("g.tags.title")} onPress={() => go("tags")} />
           <NavRow icon="globe" label={t("g.nav.remotes")} value={container.remote} onPress={() => go("remotes")} />

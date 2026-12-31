@@ -26,7 +26,7 @@ Two ways to start it, from your phone:
 1. **Actions** → **Publier une release** → **Run workflow** → enter the version (`v1.0.0`, or `v1.0.0-beta.1` for a pre-release).
 2. **Releases** → **Draft a new release** → create the tag `v1.0.0` → **Publish**. (Pushing a `v*` tag with `git` does the same.)
 
-The version must look like `v1.2.3`: otherwise the workflow stops immediately with a clear message. A version with a hyphen (`-beta.1`) is automatically marked as a pre-release. The build is the one from `build-apk.yml` (reused), with your signing secrets if they are set.
+The version must look like `v1.2.3`: otherwise the workflow stops immediately with a clear message. A version with a hyphen (`-beta.1`) is automatically marked as a pre-release. The build is the one from `build-apk.yml` (reused), signed with your fixed key: the 4 `ANDROID_*` secrets are required (see [SIGNATURE.md](SIGNATURE.md), in French), unless you tick the random signature box.
 
 ## Secrets and variables (optional)
 
@@ -41,7 +41,7 @@ Repository → Settings → Secrets and variables → Actions.
 
 ## Signing
 
-- **Without a keystore**: the release APK is signed with the Expo template's debug key. It installs normally; that is enough for personal use. It cannot be published on the Play Store.
+- **Without a keystore**: the release APK is signed with the Expo template's debug key. It installs normally; that is enough for personal use. It cannot be published on the Play Store. **That key is public**: a malicious APK signed with it can replace the app and read its data. Prefer your own key.
 - **With a keystore**: fill in the 4 `ANDROID_*` secrets. `ci/sign-android.js` then wires the real signature into the release build.
 
 ## Automatic retries

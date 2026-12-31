@@ -1,11 +1,13 @@
 import { Image } from "expo-image";
-import { router, useLocalSearchParams, useNavigation } from "expo-router";
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, FlatList, KeyboardAvoidingView, PixelRatio, Platform, ScrollView, Text, TextInput, View } from "react-native";
+import { router, useFocusEffect, useLocalSearchParams, useNavigation } from "expo-router";
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, FlatList, Keyboard, PixelRatio, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { KeyboardAvoidingView, useKeyboardState } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppBackground } from "@/components/AppBackground";
 import { DiffApprovalModal, useAiSettings } from "@/components/AiUi";
+import { CodeKeys, EditorTabs, OutlineModal, type CodeKey } from "@/components/CodeTools";
 import { Btn, describeError, IconBtn, MONO, PromptModal, ScreenHeader } from "@/components/GitUi";
 import { useI18n } from "@/context/LanguageContext";
 import { useRepos } from "@/context/ReposContext";
@@ -15,8 +17,14 @@ import { aiErrorText } from "@/utils/ai/providers";
 import { aiReady } from "@/utils/ai/settings";
 import { aiEditFile } from "@/utils/ai/tasks";
 import { isBinary, unifiedDiff, type DiffResult } from "@/utils/git/diff";
-import { decodeUtf8, pathInfo, readBytes, toUri, writeTextDeep } from "@/utils/git/fs";
+import { decodeUtf8, escapesRepo, pathInfo, readBytes, toUri, writeTextDeep } from "@/utils/git/fs";
 import { repoDir } from "@/utils/git/store";
+import { runExclusive } from "@/utils/git/sync";
+import { completions, diagnose, symbols } from "@/utils/code/analyze";
+import { autoIndent, duplicateLines, History, indent, indentUnit, insert, offsetOfLine, outdent, pair, toggleComment, type Edit } from "@/utils/code/edit";
+import { closeTab, getDraft, openPaths, openTab, setDraft } from "@/utils/code/tabs";
+import { isPreviewable } from "@/utils/code/webPreview";
+import { changedSinceLoad } from "@/utils/editorPure";
 import { withAlpha } from "@/constants/colors";
 import { safeRouteRelPath } from "@/utils/git/securityPure";
 import { findMatches, replaceEvery, replaceMatch } from "@/utils/textSearch";
@@ -62,8 +70,13 @@ function tokenize(line: string, hash: boolean, palette: Record<string, string>):
   return out;
 }
 
-export default function EditorScreen() {
-  const { id, path = "", find } = useLocalSearchParams<{ id: string; path: string; find?: string }>();
+export default function EditorRoute() {
+  const { id, path = "", find, line } = useLocalSearchParams<{ id: string; path: string; find?: string; line?: string }>();
+  // Un écran neuf par fichier : ni la sélection ni l'historique ne passent d'un onglet à l'autre.
+  return <EditorScreen key={`${id}/${path}`} id={id} path={path} find={find} line={line} />;
+}
+
+function EditorScreen({ id, path, find, line }: { id: string; path: string; find?: string; line?: string }) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const { t, lang } = useI18n() as ReturnType<typeof useI18n> & { lang: string };
@@ -78,7 +91,7 @@ export default function EditorScreen() {
   const rel = safeRouteRelPath(path);
   const c = rel === null || rel === "" ? undefined : repos.get(id);
   const abs = c ? `${repoDir(c)}/${rel}` : "";
-  const isImage = IMAGE_RE.test(path);
+  const isImage = IMAGE_RE.test(path) && !(abs && escapesRepo(abs));
 
   const [loading, setLoading] = useState(true);
   const [binary, setBinary] = useState<number | null>(null);
@@ -98,7 +111,23 @@ export default function EditorScreen() {
   // Hauteur de ligne suivant la taille de police du système (sinon le texte agrandi est rogné).
   const rowHeight = Math.ceil(LINE_HEIGHT * Math.max(1, PixelRatio.getFontScale()));
   const dirtyRef = useRef(false);
+  /** L'utilisateur a confirmé la sortie : ne pas redemander pendant qu'elle s'exécute. */
+  const leavingRef = useRef(false);
+  const loadedRef = useRef(false);
+  /** Contenu du fichier sur le téléphone tel que l'éditeur l'a lu ou écrit (null : absent). */
+  const diskRef = useRef<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
   const dirty = text !== original;
+  // Saisie : sélection courante, annulations, panneaux.
+  const inputRef = useRef<TextInput>(null);
+  const selRef = useRef({ start: 0, end: 0 });
+  const historyRef = useRef(new History());
+  const [cursorAt, setCursorAt] = useState(0);
+  const [outline, setOutline] = useState(false);
+  const [showDiff, setShowDiff] = useState(false);
+  const [mark, setMark] = useState(-1);
+  const [, setTabsVersion] = useState(0);
+  const keyboardOpen = useKeyboardState().isVisible;
   useEffect(() => {
     dirtyRef.current = dirty;
   }, [dirty]);
@@ -108,23 +137,50 @@ export default function EditorScreen() {
       setLoading(false);
       return;
     }
+    openTab(id, path);
+    if (reloadKey) setDraft(id, path, null); // « Recharger » : la saisie est abandonnée
+    const draft = getDraft(id, path);
+    if (draft) {
+      diskRef.current = draft.disk;
+      setOriginal(draft.original);
+      setText(draft.text);
+      setEditing(!find && !line); // venu de la recherche : en lecture, pour voir le résultat
+      setLoading(false);
+      // Le fichier a pu changer depuis (synchro, conflit, terminal) : le dire tout de suite.
+      readBytes(abs)
+        .then((bytes) => {
+          if ((bytes ? decodeUtf8(bytes) : null) === draft.disk) return;
+          showAlert(t("g.editor.changedTitle"), t("g.code.draftStale"), [
+            { text: t("g.code.keepDraft"), onPress: () => undefined },
+            { text: t("g.editor.reload"), onPress: () => setReloadKey((k) => k + 1) },
+          ]);
+        })
+        .catch(() => undefined);
+      return;
+    }
     (async () => {
       try {
         const info = await pathInfo(abs);
         if (!info.exists) {
+          diskRef.current = null;
+          setOriginal("");
+          setText("");
           setEditing(true); // fichier à créer (ex : .git/info/exclude)
           return;
         }
         if (info.size > MAX_EDIT * 4) {
+          closeTab(id, path); // pas d'onglet pour ce qui ne s'édite pas
           setBinary(info.size);
           return;
         }
         const bytes = (await readBytes(abs)) ?? new Uint8Array(0);
         if (isBinary(bytes)) {
+          closeTab(id, path);
           setBinary(bytes.length);
           return;
         }
         const s = decodeUtf8(bytes);
+        diskRef.current = s;
         setOriginal(s);
         setText(s);
         setReadOnly(info.size > MAX_EDIT);
@@ -136,12 +192,36 @@ export default function EditorScreen() {
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [abs]);
+  }, [abs, reloadKey]);
+
+  // La saisie suit l'onglet : elle est retrouvée en revenant sur le fichier.
+  useEffect(() => {
+    if (!c || loading || isImage || binary !== null) return;
+    setDraft(id, path, dirty ? { text, original, disk: diskRef.current } : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [text, original, loading]);
 
   // Avertit avant de quitter avec des modifications non enregistrées.
   useEffect(() => {
     const unsub = navigation.addListener("beforeRemove" as any, (e: any) => {
-      if (!dirtyRef.current) return;
+      // Changement d'onglet (« REPLACE ») : chaque saisie reste dans le sien.
+      if (e.data.action.type === "REPLACE" || leavingRef.current) return;
+      if (!dirtyRef.current) {
+        const waiting = openPaths(id).filter((p) => p !== path && getDraft(id, p));
+        if (!waiting.length) return;
+        e.preventDefault();
+        showConfirm({
+          title: t("g.code.draftsTitle"),
+          message: t("g.code.draftsBody", { files: waiting.join(", ") }),
+          confirmText: t("g.code.leave"),
+          cancelText: t("msg.cancel"),
+          onConfirm: () => {
+            leavingRef.current = true;
+            navigation.dispatch(e.data.action);
+          },
+        });
+        return;
+      }
       e.preventDefault();
       showConfirm({
         title: t("g.editor.unsavedTitle"),
@@ -151,12 +231,38 @@ export default function EditorScreen() {
         destructive: true,
         onConfirm: () => {
           dirtyRef.current = false;
+          setDraft(id, path, null);
           navigation.dispatch(e.data.action);
         },
       });
     });
     return unsub;
-  }, [navigation, t]);
+  }, [navigation, t, id, path]);
+
+  // Fichier modifié pendant qu'on était ailleurs (remplacement global, terminal, Git) :
+  // relu s'il n'y a pas de saisie en cours. Sinon, l'enregistrement préviendra.
+  useFocusEffect(
+    useCallback(() => {
+      if (!c || isImage || !loadedRef.current) return;
+      readBytes(abs)
+        .then((bytes) => {
+          if (!dirtyRef.current && bytes && !isBinary(bytes) && decodeUtf8(bytes) !== diskRef.current) setReloadKey((k) => k + 1);
+        })
+        .catch(() => undefined);
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [abs])
+  );
+  useEffect(() => {
+    if (!loading) loadedRef.current = true;
+  }, [loading]);
+
+  // Ouvert sur un symbole : la ligne est montrée une fois le fichier affiché.
+  useEffect(() => {
+    const target = Number(line);
+    if (loading || !line || !Number.isInteger(target) || target < 0) return;
+    jumpTo(target);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading]);
 
   const palette = useMemo(
     () => ({ comment: colors.codeComment, string: colors.codeString, number: colors.codeNumber, keyword: colors.codeKeyword }),
@@ -177,12 +283,128 @@ export default function EditorScreen() {
     return () => clearTimeout(timer);
   }, [currentLine]);
 
+  const unit = useMemo(() => indentUnit(original, path), [original, path]);
+  const suggestions = useMemo(
+    () => (editing && !readOnly ? completions(text, cursorAt, path) : { prefix: "", items: [] as string[] }),
+    [editing, readOnly, text, cursorAt, path]
+  );
+  const checked = useDeferredValue(text);
+  const problem = useMemo(() => (loading || isImage || binary !== null ? null : diagnose(checked, path)), [checked, loading, isImage, binary, path]);
+  const outlineSymbols = useMemo(() => (outline ? symbols(text, path) : []), [outline, text, path]);
+  const changes = useMemo(() => (showDiff ? unifiedDiff(original, text) : null), [showDiff, original, text]);
+
+  const selection = () => ({
+    start: Math.min(selRef.current.start, text.length),
+    end: Math.min(selRef.current.end, text.length),
+  });
+
+  function select(start: number, end: number) {
+    selRef.current = { start, end };
+    setCursorAt(start);
+    // Après le rendu du nouveau texte, sinon Android replace le curseur.
+    requestAnimationFrame(() => inputRef.current?.setSelection(start, end));
+  }
+
+  function place(next: Edit) {
+    setText(next.text);
+    select(next.start, next.end);
+  }
+
+  function apply(operation: (e: Edit) => Edit) {
+    const before = { text, ...selection() };
+    const next = operation(before);
+    if (next === before) return;
+    if (next.text !== text) historyRef.current.record(before, Date.now(), false);
+    place(next);
+  }
+
+  function type(value: string) {
+    const before = { text, ...selection() };
+    historyRef.current.record(before, Date.now(), true);
+    const indented = autoIndent(text, value, before.start, unit, path);
+    if (indented) place(indented);
+    else setText(value);
+  }
+
+  function travel(direction: "undo" | "redo") {
+    const state = historyRef.current[direction]({ text, ...selection() });
+    if (state) place(state);
+  }
+
+  /** Remplacement ou proposition de l'IA : annulable comme une frappe. */
+  function change(value: string) {
+    historyRef.current.record({ text, ...selection() }, Date.now(), false);
+    setText(value);
+  }
+
+  function complete(word: string) {
+    apply((e) => insert({ ...e, start: e.start - suggestions.prefix.length }, word));
+  }
+
+  const keys: CodeKey[] = [
+    { label: "⇥", hint: t("g.code.indent"), onPress: () => apply((e) => indent(e, unit)) },
+    { label: "⇤", hint: t("g.code.outdent"), onPress: () => apply((e) => outdent(e, unit)) },
+    { label: "↶", hint: t("g.code.undo"), onPress: () => travel("undo") },
+    { label: "↷", hint: t("g.code.redo"), onPress: () => travel("redo") },
+    ...[["(", ")"], ["{", "}"], ["[", "]"], ['"', '"'], ["'", "'"], ["<", ">"]].map(([open, close]) => ({
+      label: `${open}${close}`,
+      hint: `${open}${close}`,
+      onPress: () => apply((e) => pair(e, open, close)),
+    })),
+    ...[";", "=", "/", "|", "&", "!", "$", "_"].map((c) => ({ label: c, hint: c, onPress: () => apply((e) => insert(e, c)) })),
+    { label: "//", hint: t("g.code.comment"), onPress: () => apply((e) => toggleComment(e, path)) },
+    { label: "⧉", hint: t("g.code.duplicate"), onPress: () => apply(duplicateLines) },
+  ];
+
+  function jumpTo(target: number) {
+    setOutline(false);
+    // Laisse le panneau se fermer avant de déplacer la vue.
+    setTimeout(() => {
+      if (editing) {
+        const at = offsetOfLine(text, target);
+        inputRef.current?.focus();
+        select(at, at);
+      } else {
+        setMark(target);
+        // Au-delà de la fin (fichier raccourci depuis la recherche) : dernière ligne.
+        const last = Math.max(0, text.split("\n").length - 1);
+        listRef.current?.scrollToIndex({ index: Math.min(target, last), viewPosition: 0.3, animated: false });
+      }
+    }, 300);
+  }
+
+  function switchTab(next: string) {
+    if (next === path) return;
+    router.replace({ pathname: "/repo/[id]/editor", params: { id, path: next } } as any);
+  }
+
+  function dismissTab(target: string) {
+    const close = () => {
+      const others = openPaths(id).filter((p) => p !== target);
+      closeTab(id, target);
+      setTabsVersion((v) => v + 1);
+      if (target !== path) return;
+      dirtyRef.current = false;
+      if (others.length) router.replace({ pathname: "/repo/[id]/editor", params: { id, path: others[others.length - 1] } } as any);
+      else router.back();
+    };
+    if (!(target === path ? dirty : getDraft(id, target))) return close();
+    showConfirm({
+      title: t("g.editor.unsavedTitle"),
+      message: t("g.editor.unsavedBody"),
+      confirmText: t("g.editor.discard"),
+      cancelText: t("msg.cancel"),
+      destructive: true,
+      onConfirm: close,
+    });
+  }
+
   function step(delta: number) {
     if (matches.length) setCursor((current + delta + matches.length) % matches.length);
   }
 
   function replaceCurrent() {
-    if (current >= 0 && !readOnly) setText(replaceMatch(text, matches[current], replacement));
+    if (current >= 0 && !readOnly) change(replaceMatch(text, matches[current], replacement));
   }
 
   function replaceAllMatches() {
@@ -192,7 +414,7 @@ export default function EditorScreen() {
       message: t("g.find.replaceAllBody", { n: matches.length }),
       confirmText: t("g.find.replaceAll"),
       cancelText: t("msg.cancel"),
-      onConfirm: () => setText(replaceEvery(text, query, replacement, caseSensitive).text),
+      onConfirm: () => change(replaceEvery(text, query, replacement, caseSensitive).text),
     });
   }
 
@@ -201,17 +423,38 @@ export default function EditorScreen() {
     setSearching((v) => !v);
   }
 
-  async function save() {
+  /** Écrit sous le verrou du dépôt, sans écraser en silence une version plus récente. */
+  async function writeFile(next: string, force = false) {
     setSaving(true);
     try {
-      await writeTextDeep(abs, text);
-      setOriginal(text);
+      const written = await runExclusive(id, async () => {
+        if (!force) {
+          const bytes = await readBytes(abs);
+          if (changedSinceLoad(bytes ? decodeUtf8(bytes) : null, diskRef.current, next)) return false;
+        }
+        await writeTextDeep(abs, next);
+        return true;
+      });
+      if (!written) {
+        showAlert(t("g.editor.changedTitle"), t("g.editor.changedBody"), [
+          { text: t("msg.cancel"), onPress: () => undefined },
+          { text: t("g.editor.reload"), onPress: () => setReloadKey((k) => k + 1) },
+          { text: t("g.editor.overwrite"), onPress: () => void writeFile(next, true) },
+        ]);
+        return;
+      }
+      diskRef.current = next;
+      setOriginal(next);
       setEditing(false);
     } catch (e) {
       showAlert(t("g.editor.save"), describeError(e, t));
     } finally {
       setSaving(false);
     }
+  }
+
+  function save() {
+    void writeFile(text);
   }
 
   async function runAi(values: Record<string, string>) {
@@ -233,23 +476,27 @@ export default function EditorScreen() {
     const p = proposal;
     setProposal(null);
     if (!p) return;
-    setText(p.text);
-    setSaving(true);
-    try {
-      await writeTextDeep(abs, p.text);
-      setOriginal(p.text);
-      setEditing(false);
-    } catch (e) {
-      showAlert(t("g.editor.save"), describeError(e, t));
-    } finally {
-      setSaving(false);
-    }
+    change(p.text);
+    await writeFile(p.text);
   }
 
   if (!c) return null;
   const name = path.split("/").pop() ?? path;
 
-  const right = isImage || binary !== null ? null : (
+  // Les saisies non enregistrées sont affichées : rien à enregistrer avant.
+  const previewButton = isPreviewable(path) ? (
+    <IconBtn
+      icon="play"
+      label={t("g.web.open")}
+      onPress={() => {
+        Keyboard.dismiss();
+        router.push({ pathname: "/repo/[id]/web-preview", params: { id, path } } as any);
+      }}
+    />
+  ) : null;
+
+  // Un SVG s'affiche comme image, sans onglets : son bouton d'aperçu est dans l'en-tête.
+  const right = isImage ? previewButton : binary !== null ? null : (
     <View style={{ flexDirection: "row" }}>
       {aiReady(ai) && !path.startsWith(".git/") ? (
         aiBusy ? (
@@ -274,9 +521,21 @@ export default function EditorScreen() {
   );
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.background }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.background }} behavior="padding">
       <AppBackground />
       <ScreenHeader art="editor" title={name + (dirty ? " •" : "")} subtitle={path} right={right} onBack={() => router.back()} />
+      {isImage || binary !== null ? null : (
+        <EditorTabs paths={openPaths(id)} active={path} isDirty={(p) => (p === path ? dirty : !!getDraft(id, p))} onSelect={switchTab} onClose={dismissTab}>
+          {dirty ? <IconBtn icon="file-text" label={t("g.code.myChanges")} onPress={() => setShowDiff(true)} /> : null}
+          <IconBtn icon="list" label={t("g.code.outline")} onPress={() => setOutline(true)} />
+          {previewButton}
+        </EditorTabs>
+      )}
+      {problem ? (
+        <Pressable accessibilityRole="button" onPress={() => jumpTo(problem.line)} style={{ paddingHorizontal: 12, paddingVertical: 8 }}>
+          <Text style={{ color: colors.warning, fontSize: 12 }}>{t(`g.code.problem.${problem.kind}`, { n: problem.line + 1, c: problem.char ?? "" })}</Text>
+        </Pressable>
+      ) : null}
       {readOnly ? <Text style={{ color: colors.warning, fontSize: 11, paddingHorizontal: 12, paddingTop: 6 }}>{t("g.editor.readOnly")}</Text> : null}
       {searching && !editing && binary === null && !isImage ? (
         <View style={{ paddingHorizontal: 12, paddingVertical: 8, gap: 6, borderBottomWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
@@ -330,8 +589,13 @@ export default function EditorScreen() {
         <Text style={{ color: colors.mutedForeground, padding: 20, textAlign: "center" }}>{t("g.editor.binary", { size: binary })}</Text>
       ) : editing ? (
         <TextInput
+          ref={inputRef}
           value={text}
-          onChangeText={setText}
+          onChangeText={type}
+          onSelectionChange={(e) => {
+            selRef.current = e.nativeEvent.selection;
+            setCursorAt(e.nativeEvent.selection.start);
+          }}
           multiline
           autoFocus={!original}
           autoCapitalize="none"
@@ -345,7 +609,7 @@ export default function EditorScreen() {
             fontSize: 13,
             lineHeight: 19,
             padding: 12,
-            paddingBottom: insets.bottom + 30,
+            paddingBottom: 12,
           }}
         />
       ) : (
@@ -353,7 +617,7 @@ export default function EditorScreen() {
           <FlatList
             ref={listRef}
             data={lines}
-            extraData={`${currentLine}|${matchedLines.size}|${query}`}
+            extraData={`${currentLine}|${matchedLines.size}|${query}|${mark}`}
             getItemLayout={(_, index) => ({ length: rowHeight, offset: rowHeight * index + 8, index })}
             keyExtractor={(_, i) => String(i)}
             style={{ flex: 1 }}
@@ -365,7 +629,7 @@ export default function EditorScreen() {
                 style={{
                   flexDirection: "row",
                   height: rowHeight,
-                  backgroundColor: index === currentLine ? withAlpha(colors.amber, 0.3) : matchedLines.has(index) ? withAlpha(colors.amber, 0.13) : "transparent",
+                  backgroundColor: index === currentLine || index === mark ? withAlpha(colors.amber, 0.3) : matchedLines.has(index) ? withAlpha(colors.amber, 0.13) : "transparent",
                 }}
               >
                 <Text style={{ width: gutter, textAlign: "right", paddingRight: 10, color: colors.mutedForeground, fontFamily: MONO, fontSize: 12, lineHeight: 19 }}>
@@ -389,6 +653,25 @@ export default function EditorScreen() {
           />
         </ScrollView>
       )}
+      {editing && !readOnly && !loading && binary === null && !isImage ? (
+        <View style={{ paddingBottom: keyboardOpen ? 0 : insets.bottom }}>
+          <CodeKeys suggestions={suggestions.items} onPick={complete} keys={keys} />
+        </View>
+      ) : null}
+      <OutlineModal visible={outline} symbols={outlineSymbols} lineCount={text.split("\n").length} onPick={jumpTo} onClose={() => setOutline(false)} />
+      <DiffApprovalModal
+        visible={showDiff}
+        title={name}
+        diff={changes}
+        icon="file-text"
+        acceptLabel={t("g.editor.save")}
+        rejectLabel={t("g.code.close")}
+        onAccept={() => {
+          setShowDiff(false);
+          save();
+        }}
+        onReject={() => setShowDiff(false)}
+      />
       <PromptModal
         visible={askAi}
         title={t("ai.editFile")}

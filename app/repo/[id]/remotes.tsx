@@ -9,6 +9,7 @@ import { Card, describeError, IconBtn, MONO, PromptModal, ScreenHeader } from "@
 import { useI18n } from "@/context/LanguageContext";
 import { useRepos } from "@/context/ReposContext";
 import { useColors } from "@/hooks/useColors";
+import { isSshUrl } from "@/utils/git/sshPure";
 import { showAlert, showConfirm } from "@/utils/dialogs";
 import * as engine from "@/utils/git/engine";
 import { showToast } from "@/utils/toast";
@@ -85,7 +86,7 @@ export default function RemotesScreen() {
     setAdding(false);
     const name = (v.name ?? "").trim();
     const url = (v.url ?? "").trim();
-    if (!name || !/^https?:\/\//i.test(url)) {
+    if (!name || !(/^https?:\/\//i.test(url) || isSshUrl(url))) {
       showAlert(t("g.remotes.add"), t("g.clone.badUrl"));
       return;
     }

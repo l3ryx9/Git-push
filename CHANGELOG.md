@@ -1,3 +1,33 @@
+# Tests de sécurité — 31 décembre 2026
+
+Rapport : `docs/AUDIT_SECURITE_2026-12-31.md`.
+
+- Corrigé (grave) : un lien symbolique d'un dépôt cloné dans le terminal permettait à l'éditeur, à l'agent IA, au commit et à la suppression de sortir du dépôt.
+- Retiré : permissions de superposition et de stockage, inutilisées.
+- Tests : 243 réussis. Non essayé sur appareil.
+
+# Git avancé et SSH — 31 décembre 2026
+
+- Ajouté : mise de côté (stash), réécriture de l'historique (réordonner, renommer, squash, retirer), rebase, cherry-pick, indexation ligne par ligne, points de récupération, connexion SSH. Détails et limites : `docs/GIT_AVANCE.md`.
+- Corrigé : supprimer une branche distante échouait sans branche locale du même nom, et pouvait supprimer **une autre** branche du serveur si la branche locale suivait un autre nom. Un point de récupération est créé avant de supprimer une branche locale.
+- LFS : détection et avertissements seulement.
+- Logo : araignée blanche sur noir (icône adaptative et à thème, écran de démarrage, accueil, connexion).
+- Nouvelle dépendance Android : `com.github.mwiede:jsch` 2.28.10.
+- Tests : 228 réussis. Non essayé sur appareil.
+
+# Agent IA à quatre niveaux et Bug Hunter — 31 décembre 2026
+
+- Ajouté : niveaux Lire / Proposer / Modifier / Exécuter, appliqués par le code ; commandes de l'agent validées une par une ; Bug Hunter (contrôle local sans exécution) ; analyse d'une sortie du terminal. Détails et limites : `docs/AGENT_IA.md`.
+- Renforcé : workflows CI, scripts de `package.json` et commandes toujours validés à la main ; le diff reste affiché en validation automatique ; la correction automatique du build demande l'accord avant chaque envoi.
+- Changé : « Discussion » devient « Lire », « Agent » devient « Modifier » (les conversations enregistrées sont reprises).
+- Tests : 188 réussis. APK non compilé avec ces changements et non essayé sur appareil.
+
+# Aperçu HTML/CSS/JS — 31 décembre 2026
+
+- Ajouté : aperçu des fichiers HTML, SVG, CSS et JS depuis l'éditeur (saisies non enregistrées comprises), console d'erreurs, rechargement, Internet coupé par défaut. Détails et limites : `docs/EDITEUR.md`.
+- Nouvelle dépendance : `react-native-webview` 13.15.0. Fonction native ajoutée : `realPath` (refus des liens symboliques sortant du dépôt).
+- Tests : 165 réussis, plus 10 essais dans Chromium (`tests/browser/web-preview-e2e.mjs`). APK non compilé et non essayé sur appareil.
+
 # Sécurité des données, aperçu avant envoi, tags, tableau de bord, thème clair — 31 décembre 2026
 
 Rapport : `docs/RAPPORT_2026-12-31.md`.

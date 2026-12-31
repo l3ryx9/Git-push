@@ -10,6 +10,9 @@
 import { Buffer } from "buffer";
 import * as FS from "expo-file-system/legacy";
 
+import { Native } from "@/utils/native";
+
+import { repoRootOf, resolveInRepo } from "./linksPure";
 import { gitDirOf, isGitStatePath } from "./safetyPure";
 
 const DOC = FS.documentDirectory ?? "file:///data/local/tmp/";
@@ -42,6 +45,56 @@ async function info(path: string): Promise<Info> {
     size: typeof i.size === "number" ? i.size : 0,
     modificationTime: typeof i.modificationTime === "number" ? i.modificationTime : 0,
   };
+}
+
+// ─── Liens symboliques : rien ne les suit hors de leur dépôt ─────────────────
+
+/** Cible du lien, ou null. Sans module natif (Expo Go), aucun vrai lien ne peut exister. */
+const linkTarget = (abs: string): string | null => Native?.linkTarget?.(abs) ?? null;
+
+/** Chemin réellement atteint, ou null s'il sort de son dépôt. `followLast` : voir linksPure. */
+function resolve(path: string, followLast: boolean): string | null {
+  const root = repoRootOf(REPOS_PATH, path);
+  if (!root || !Native?.linkTarget) return path;
+  return resolveInRepo(root, path, linkTarget, followLast, () => Native?.realPath?.(root) ?? root);
+}
+
+/** Comme resolve, mais lève EACCES au lieu de sortir du dépôt. */
+function real(path: string, followLast = true): string {
+  const r = resolve(path, followLast);
+  if (r !== null) return r;
+  const e = fsError("EACCES", path);
+  e.message = `EACCES: symbolic link leaves the repository: ${path}`;
+  throw e;
+}
+
+/** `path` sans suivre son dernier composant, et la cible si ce composant est un lien. */
+function own(path: string): { path: string; link: string | null } {
+  const p = real(path, false);
+  return { path: p, link: repoRootOf(REPOS_PATH, p) ? linkTarget(p) : null };
+}
+
+/**
+ * Où lire `path`. `text` : un lien qu'on ne suit pas (il sort du dépôt, ou mène à un
+ * dossier) ; son contenu est alors sa cible, comme le voit Git.
+ */
+async function readable(path: string): Promise<{ path: string; text?: string }> {
+  const o = own(path);
+  if (o.link === null) return { path: o.path };
+  const to = resolve(path, true);
+  if (to === null || (await info(to)).isDirectory) return { path: o.path, text: o.link };
+  return { path: to };
+}
+
+/** L'ouverture directe de ce fichier (aperçu d'image…) mènerait-elle hors du dépôt ? */
+export function escapesRepo(abs: string): boolean {
+  return resolve(abs, true) === null;
+}
+
+/** Supprime sans jamais suivre un lien (ni celui-ci, ni ceux d'un dossier). */
+async function remove(abs: string): Promise<void> {
+  if (Native?.removeTree) await Native.removeTree(abs);
+  else await FS.deleteAsync(toUri(abs), { idempotent: true });
 }
 
 function makeStats(isDir: boolean, size: number, mtimeSec: number) {
@@ -77,11 +130,18 @@ function toBase64(data: unknown, enc?: string): string {
   return Buffer.from(v.buffer, v.byteOffset, v.byteLength).toString("base64");
 }
 
+function linkStats(target: string) {
+  return { ...makeStats(false, Buffer.byteLength(target, "utf8"), 0), type: "symlink", mode: 0o120000, isFile: () => false, isSymbolicLink: () => true };
+}
+
 const promises = {
   async readFile(path: string, opts?: unknown): Promise<string | Buffer> {
     if (typeof path !== "string") throw fsError("EINVAL", String(path));
     const enc = encodingOf(opts);
     const utf8 = enc === "utf8" || enc === "utf-8";
+    const r = await readable(path);
+    if (r.text !== undefined) return utf8 ? r.text : Buffer.from(r.text, "utf8");
+    path = r.path;
     // Lecture directe : isomorphic-git lit des milliers de fichiers (objets, index, refs).
     // Le test d'existence préalable doublait les allers-retours natifs pour chaque
     // lecture réussie. Un échec est signalé comme ENOENT (isomorphic-git le traite
@@ -105,6 +165,7 @@ const promises = {
   },
 
   async writeFile(path: string, data: unknown, opts?: unknown): Promise<void> {
+    path = real(path);
     const enc = encodingOf(opts);
     const asText = typeof data === "string" && (!enc || enc === "utf8" || enc === "utf-8");
     const write = (target: string) =>
@@ -129,63 +190,81 @@ const promises = {
   },
 
   async mkdir(path: string): Promise<void> {
-    const i = await info(path);
-    if (i.exists) throw fsError("EEXIST", path);
-    await FS.makeDirectoryAsync(toUri(path), { intermediates: true });
+    const o = own(path);
+    if (o.link !== null || (await info(o.path)).exists) throw fsError("EEXIST", path);
+    await FS.makeDirectoryAsync(toUri(o.path), { intermediates: true });
   },
 
   async rmdir(path: string): Promise<void> {
-    const i = await info(path);
+    const o = own(path);
+    if (o.link !== null) throw fsError("ENOTDIR", path);
+    const i = await info(o.path);
     if (!i.exists) throw fsError("ENOENT", path);
     if (!i.isDirectory) throw fsError("ENOTDIR", path);
-    const list = await FS.readDirectoryAsync(toUri(path));
+    const list = await FS.readDirectoryAsync(toUri(o.path));
     if (list.length > 0) throw fsError("ENOTEMPTY", path);
-    await FS.deleteAsync(toUri(path), { idempotent: true });
+    await remove(o.path);
   },
 
   async rm(path: string, opts?: { recursive?: boolean; force?: boolean }): Promise<void> {
-    const i = await info(path);
-    if (!i.exists) {
+    const o = own(path);
+    if (o.link === null && !(await info(o.path)).exists) {
       if (opts?.force) return;
       throw fsError("ENOENT", path);
     }
-    await FS.deleteAsync(toUri(path), { idempotent: true });
+    await remove(o.path);
   },
 
   async unlink(path: string): Promise<void> {
-    const i = await info(path);
-    if (!i.exists) throw fsError("ENOENT", path);
-    if (i.isDirectory) throw fsError("EISDIR", path);
-    await FS.deleteAsync(toUri(path), { idempotent: true });
+    const o = own(path);
+    if (o.link === null) {
+      const i = await info(o.path);
+      if (!i.exists) throw fsError("ENOENT", path);
+      if (i.isDirectory) throw fsError("EISDIR", path);
+    }
+    await remove(o.path);
   },
 
   async stat(path: string) {
-    const i = await info(path);
+    const o = own(path);
+    let target = o.path;
+    if (o.link !== null) {
+      const to = resolve(path, true);
+      if (to === null) return linkStats(o.link);
+      target = to;
+    }
+    const i = await info(target);
     if (!i.exists) throw fsError("ENOENT", path);
     return makeStats(i.isDirectory, i.size, i.modificationTime);
   },
 
   async lstat(path: string) {
-    const i = await info(path);
+    const o = own(path);
+    if (o.link !== null) return linkStats(o.link);
+    const i = await info(o.path);
     if (!i.exists) throw fsError("ENOENT", path);
     return makeStats(i.isDirectory, i.size, i.modificationTime);
   },
 
   async readdir(path: string): Promise<string[]> {
-    const i = await info(path);
+    const dir = real(path);
+    const i = await info(dir);
     if (!i.exists) throw fsError("ENOENT", path);
     if (!i.isDirectory) throw fsError("ENOTDIR", path);
-    return FS.readDirectoryAsync(toUri(path));
+    return FS.readDirectoryAsync(toUri(dir));
   },
 
-  // Pas de vrais liens symboliques sur Android sans code natif : le lien est
-  // stocké comme un petit fichier texte contenant sa cible.
+  // L'app n'écrit que des « liens » en petit fichier texte contenant la cible. Le git du
+  // terminal, lui, en crée de vrais : ils sont reconnus, jamais suivis hors du dépôt.
   async readlink(path: string): Promise<string> {
-    return (await promises.readFile(path, "utf8")) as string;
+    const o = own(path);
+    return o.link ?? ((await promises.readFile(o.path, "utf8")) as string);
   },
 
   async symlink(target: string, path: string): Promise<void> {
-    await promises.writeFile(path, target, "utf8");
+    const o = own(path);
+    if (o.link !== null) await remove(o.path);
+    await promises.writeFile(o.path, target, "utf8");
   },
 
   async chmod(): Promise<void> {
@@ -237,26 +316,34 @@ export const fs = { promises };
 export type Entry = { name: string; path: string; isDir: boolean; size: number; mtime: number };
 
 export async function listEntries(absDir: string): Promise<Entry[]> {
-  const names = await FS.readDirectoryAsync(toUri(absDir));
+  const dir = real(absDir);
+  const inRepo = !!repoRootOf(REPOS_PATH, `${dir}/x`);
+  const names = await FS.readDirectoryAsync(toUri(dir));
   const entries = await mapLimit<string, Entry>(names as string[], 12, async (name) => {
     const p = `${absDir}/${name}`;
-    const i = await info(p);
+    // Un lien est montré comme un fichier : la recherche et l'agent n'y descendent pas.
+    const link = inRepo ? linkTarget(`${dir}/${name}`) : null;
+    if (link !== null) return { name, path: p, isDir: false, size: Buffer.byteLength(link, "utf8"), mtime: 0 };
+    const i = await info(`${dir}/${name}`);
     return { name, path: p, isDir: i.isDirectory, size: i.size, mtime: i.modificationTime };
   });
   return entries.sort((a, b) => (a.isDir === b.isDir ? a.name.localeCompare(b.name) : a.isDir ? -1 : 1));
 }
 
 export async function pathInfo(abs: string): Promise<Info> {
-  return info(abs);
+  const o = own(abs);
+  if (o.link === null) return info(o.path);
+  const to = resolve(abs, true);
+  return to === null ? { exists: true, isDirectory: false, size: Buffer.byteLength(o.link, "utf8"), modificationTime: 0 } : info(to);
 }
 
 export async function pathExists(abs: string): Promise<boolean> {
-  return (await info(abs)).exists;
+  return (await pathInfo(abs)).exists;
 }
 
 export async function makeDir(abs: string): Promise<void> {
   if (await pathExists(abs)) return;
-  await FS.makeDirectoryAsync(toUri(abs), { intermediates: true });
+  await FS.makeDirectoryAsync(toUri(real(abs)), { intermediates: true });
 }
 
 function parentOf(abs: string): string {
@@ -264,38 +351,46 @@ function parentOf(abs: string): string {
 }
 
 export async function readBytes(abs: string): Promise<Uint8Array | null> {
-  const i = await info(abs);
+  const r = await readable(abs);
+  if (r.text !== undefined) return encodeUtf8(r.text);
+  const i = await info(r.path);
   if (!i.exists || i.isDirectory) return null;
-  const b64 = await FS.readAsStringAsync(toUri(abs), { encoding: FS.EncodingType.Base64 });
+  const b64 = await FS.readAsStringAsync(toUri(r.path), { encoding: FS.EncodingType.Base64 });
   return new Uint8Array(Buffer.from(b64, "base64"));
 }
 
 export async function writeBytesDeep(abs: string, data: Uint8Array): Promise<void> {
-  await makeDir(parentOf(abs));
-  await FS.writeAsStringAsync(toUri(abs), toBase64(data), { encoding: FS.EncodingType.Base64 });
+  const p = real(abs);
+  await makeDir(parentOf(p));
+  await FS.writeAsStringAsync(toUri(p), toBase64(data), { encoding: FS.EncodingType.Base64 });
   touched(abs);
 }
 
 export async function readText(abs: string): Promise<string | null> {
-  const i = await info(abs);
+  const r = await readable(abs);
+  if (r.text !== undefined) return r.text;
+  const i = await info(r.path);
   if (!i.exists || i.isDirectory) return null;
-  return FS.readAsStringAsync(toUri(abs), { encoding: FS.EncodingType.UTF8 });
+  return FS.readAsStringAsync(toUri(r.path), { encoding: FS.EncodingType.UTF8 });
 }
 
 export async function writeTextDeep(abs: string, text: string): Promise<void> {
-  await makeDir(parentOf(abs));
-  await FS.writeAsStringAsync(toUri(abs), text, { encoding: FS.EncodingType.UTF8 });
+  const p = real(abs);
+  await makeDir(parentOf(p));
+  await FS.writeAsStringAsync(toUri(p), text, { encoding: FS.EncodingType.UTF8 });
   touched(abs);
 }
 
 export async function removePath(abs: string): Promise<void> {
-  await FS.deleteAsync(toUri(abs), { idempotent: true });
+  await remove(own(abs).path);
   touched(abs);
 }
 
 export async function movePath(from: string, to: string): Promise<void> {
-  await makeDir(parentOf(to));
-  await FS.moveAsync({ from: toUri(from), to: toUri(to) });
+  const a = own(from).path;
+  const b = own(to).path;
+  await makeDir(parentOf(b));
+  await FS.moveAsync({ from: toUri(a), to: toUri(b) });
   touched(from);
   touched(to);
 }

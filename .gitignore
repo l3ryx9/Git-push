@@ -9,9 +9,13 @@ dist/
 web-build/
 expo-env.d.ts
 
-# Native
-ios/
-android/
+# Native : projets générés à la racine seulement. « android/ » sans « / » initial
+# ignorait aussi les nouveaux fichiers de modules/gitcrush-native/android.
+/ios/
+/android/
+modules/*/android/build/
+# git, Node et Python téléchargés par ci/runtimes/fetch.mjs
+/runtime-build/
 *.orig.*
 *.jks
 *.p8

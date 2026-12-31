@@ -6,19 +6,24 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { compact, type Preview, type UndoEntry } from "./agent";
+import { normalizeLevel, type AiLevel } from "./permissions";
+import type { ScanReport } from "@/utils/code/bugHunter";
 import type { AiMsg, ToolCall } from "./providers";
 
 export type UiItem =
   | { key: string; kind: "user"; text: string }
   | { key: string; kind: "assistant"; text: string }
-  | { key: string; kind: "tool"; call: ToolCall; status: "running" | "done" | "refused" | "error"; output?: string }
-  | { key: string; kind: "approval"; call: ToolCall; preview: Preview; answer?: boolean }
+  /** report : résultat du Bug Hunter lancé à la main (pas enregistré). */
+  | { key: string; kind: "tool"; call: ToolCall; status: "running" | "done" | "refused" | "error"; output?: string; report?: ScanReport }
+  /** state : diff montré sans question (proposition non appliquée, ou application automatique). */
+  | { key: string; kind: "approval"; call: ToolCall; preview: Preview; answer?: boolean; state?: "proposed" | "auto" }
   | { key: string; kind: "error"; text: string };
 
 export type Session = {
   history: AiMsg[];
   items: UiItem[];
-  mode: "chat" | "agent";
+  /** Niveau de permission de l'agent. */
+  mode: AiLevel;
   provider?: string;
   repoId?: string;
   /** Lots d'annulation (un par demande ayant modifié le dépôt). Gardés en mémoire seulement. */
@@ -39,7 +44,7 @@ let loading: Promise<void> | null = null;
 export const sessionsReady = () => loaded;
 
 export function newSession(): Session {
-  return { history: [], items: [], mode: "agent", undo: [] };
+  return { history: [], items: [], mode: "edit", undo: [] };
 }
 
 /** Met à jour (ou crée) la session d'un dépôt sans perdre ses autres champs. */
@@ -62,11 +67,11 @@ export function ensureSessionsLoaded(): Promise<void> {
           try {
             const p = JSON.parse(raw) as Partial<Session>;
             const items = (p.items ?? []).map((it): UiItem => {
-              if (it.kind === "approval" && it.answer === undefined) return { ...it, answer: false };
+              if (it.kind === "approval" && !it.state && it.answer === undefined) return { ...it, answer: false };
               if (it.kind === "tool" && it.status === "running") return { ...it, status: "error", output: "Interrompu" };
               return it;
             });
-            sessions.set(key.slice(PREFIX.length), { history: p.history ?? [], items, mode: p.mode ?? "agent", provider: p.provider, repoId: p.repoId, undo: [] });
+            sessions.set(key.slice(PREFIX.length), { history: p.history ?? [], items, mode: normalizeLevel(p.mode), provider: p.provider, repoId: p.repoId, undo: [] });
           } catch {
             /* session corrompue : ignorée */
           }
@@ -82,8 +87,9 @@ export function ensureSessionsLoaded(): Promise<void> {
 
 /** Version allégée d'un élément d'affichage (sans diffs ni gros résultats). */
 function slim(it: UiItem): UiItem {
-  if (it.kind === "approval") return { ...it, preview: { title: it.preview.title, path: it.preview.path, detail: it.preview.detail?.slice(0, 300) } };
-  if (it.kind === "tool") return { ...it, output: it.output?.slice(0, 300) };
+  // La commande validée reste lisible en entier.
+  if (it.kind === "approval") return { ...it, preview: { title: it.preview.title, path: it.preview.path, detail: it.preview.detail?.slice(0, it.preview.title === "command" ? 2100 : 300) } };
+  if (it.kind === "tool") return { ...it, report: undefined, output: it.output?.slice(0, it.call.name === "run_command" || it.call.name === "scan_project" ? 3000 : 300) };
   return it;
 }
 

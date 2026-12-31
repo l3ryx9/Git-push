@@ -3,13 +3,14 @@
  * et, en cas d'échec, demande UNE correction à l'IA à partir des erreurs et des
  * fichiers concernés (déjà fournis), puis recommence. Le commit, le push et
  * l'attente sont faits par le code (aucun appel IA) pour économiser le quota.
+ * Chaque envoi est validé à la main : rien ne part sans accord explicite.
  */
 import * as engine from "@/utils/git/engine";
 import { decodeUtf8, pathExists, readBytes } from "@/utils/git/fs";
 import { getContainer } from "@/utils/git/store";
-import { syncContainer } from "@/utils/git/sync";
+import { runExclusive, syncContainer } from "@/utils/git/sync";
 
-import { runAgent, systemPrompt, type AgentEvent, type Preview, type RepoToolCtx } from "./agent";
+import { previewPush, runAgent, systemPrompt, type AgentEvent, type Preview, type RepoToolCtx } from "./agent";
 import { ciCheck, type CiResult } from "./ci";
 import type { AiMsg, ToolCall } from "./providers";
 import type { AiSettings } from "./settings";
@@ -86,7 +87,8 @@ export async function autoFixBuild(o: {
   // L'utilisateur peut valider « tout » une fois pour toute la boucle.
   let approveAll = false;
   const approve = async (call: ToolCall, pv: Preview) => {
-    if (approveAll || o.settings.autoApprove) return true;
+    // Suppressions et secrets : toujours demandés, même après « Tout accepter ».
+    if (!pv.critical && (approveAll || o.settings.autoApprove)) return true;
     const r = await o.approve(call, pv);
     if (r === "all") approveAll = true;
     return r;
@@ -105,19 +107,31 @@ export async function autoFixBuild(o: {
       history = await fixWith(`Les workflows suivants sont INVALIDES (GitHub refuserait de les lancer) :\n${bad.join("\n")}`, bad.join("\n"), true);
       if (!ctx.undo?.length) return stop(false, attempt, "ci.noChange");
     }
+    // Ce qui va partir est montré, et attend un accord à chaque essai (jamais automatique).
+    const call: ToolCall = { id: `ci-push-${attempt}`, name: "git_sync", args: {} };
+    const agreed = await o.approve(call, { ...(await previewPush(ctx)), critical: true });
+    if (o.signal?.aborted) return stop(false, attempt - 1, "ci.aborted");
+    if (!agreed) return stop(false, attempt - 1, "ci.pushRefused");
     say("ci.pushing", { n: attempt, max });
     try {
-      const st = await engine.getStatus(ctx.dir);
-      if (st.length) {
+      // Même file que les synchros ; aucun commit pendant une fusion ou avec des marqueurs.
+      const clean = await runExclusive(ctx.containerId, async () => {
+        if ((await getContainer(ctx.containerId))?.merge) return false;
+        const st = await engine.getStatus(ctx.dir);
+        if (!st.length) return true;
         const prevOid = await engine.resolveOrNull(ctx.dir, "HEAD");
         // Fichiers sensibles non suivis (AUDIT-006) et nouveaux secrets exclus.
-        await engine.stagePaths(ctx.dir, (await engine.splitBySecrets(ctx.dir, autoStagePaths(st).stage)).safe);
+        const { safe } = await engine.splitBySecrets(ctx.dir, autoStagePaths(st).stage);
+        if ((await engine.newConflictMarkers(ctx.dir, safe)).length) return false;
+        await engine.stagePaths(ctx.dir, safe);
         if ((await engine.getStatus(ctx.dir)).some((x) => x.staged)) {
           await engine.commitStaged(await ctx.gitCtx(), attempt === 1 ? "chore(ci): préparation du build" : `fix(ci): correction automatique du build (essai ${attempt})`);
           const branch = await engine.currentBranch(ctx.dir);
           if (branch) ctx.undo?.push({ kind: "commit", dir: ctx.dir, branch, prevOid });
         }
-      }
+        return true;
+      });
+      if (!clean) return stop(false, attempt, "ci.conflict");
       const sum = await syncContainer(ctx.containerId, "manual");
       if (sum.pulled === "conflict") return stop(false, attempt, "ci.conflict");
       if (sum.pushed && ctx.undo) ctx.undo.length = 0; // après un push, plus d'annulation locale possible
@@ -167,15 +181,15 @@ export async function autoFixBuild(o: {
     const base = last?.role === "user" ? history.slice(0, -1) : history;
     return runAgent({
       settings: o.settings,
-      mode: "agent",
-      system: `${systemPrompt("agent", o.repoName, o.lang, o.settings.freeTier)}\n\n${FIX_RULES}`,
+      level: "edit",
+      system: `${systemPrompt("edit", o.repoName, o.lang, o.settings.freeTier)}\n\n${FIX_RULES}`,
       history: [...base, { role: "user", text }],
       ctx,
       approve,
       onEvent: o.onEvent,
       signal: o.signal,
       maxSteps: o.settings.freeTier ? 5 : 12,
-      excludeTools: ["git_commit", "git_sync", "ci_status", "create_repository"],
+      excludeTools: ["git_commit", "git_sync", "ci_status", "create_repository", "run_command"],
     });
   }
 }

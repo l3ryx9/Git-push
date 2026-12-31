@@ -22,6 +22,7 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { ActionSheetHost } from "@/components/ActionSheet";
 import { TypedConfirmHost } from "@/components/TypedConfirm";
 import { ToastHost } from "@/components/Toast";
+import { SshHostPrompt } from "@/components/SshHostPrompt";
 import { StatusBar } from "expo-status-bar";
 import { useColors, useScheme } from "@/hooks/useColors";
 import { GitHubProvider } from "@/context/GitHubContext";
@@ -108,6 +109,7 @@ export default function RootLayout() {
                     <ToastHost />
                     <ActionSheetHost />
                     <TypedConfirmHost />
+                    <SshHostPrompt />
                   </ReposProvider>
                 </GitHubProvider>
               </LanguageProvider>

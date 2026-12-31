@@ -2,6 +2,9 @@ import React, { createContext, useContext, useEffect, useRef, useState } from "r
 import { AppState } from "react-native";
 
 import { useGitHub } from "@/context/GitHubContext";
+import { useI18n } from "@/context/LanguageContext";
+import { showAlert } from "@/utils/dialogs";
+import { logError } from "@/utils/errorLog";
 import { refreshBackgroundSchedule } from "@/utils/git/background";
 import * as engine from "@/utils/git/engine";
 import type { GitCtx, Progress, SyncSummary } from "@/utils/git/engine";
@@ -23,6 +26,7 @@ import {
   type SyncReason,
 } from "@/utils/git/store";
 import { retryPendingSyncs, runExclusive, startRetryWatcher, stopRetryWatcher, syncContainer } from "@/utils/git/sync";
+import { terminal } from "@/utils/terminal";
 
 export interface CloneParams {
   url: string;
@@ -64,6 +68,10 @@ function normUrl(u: string) {
 
 export function ReposProvider({ children }: { children: React.ReactNode }) {
   const { user } = useGitHub();
+  const { t } = useI18n();
+  // La langue se charge après le premier rendu : les effets lisent toujours la dernière.
+  const tRef = useRef(t);
+  tRef.current = t;
   const [containers, setContainers] = useState<Container[]>([]);
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState<Record<string, string | undefined>>({});
@@ -76,14 +84,31 @@ export function ReposProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const unsub = subscribeContainers((list) => setContainers([...list]));
-    loadContainers(true).then((list) => {
-      setContainers([...list]);
-      setReady(true);
-      void refreshBackgroundSchedule();
-    });
+    let alive = true;
+    const load = () => {
+      loadContainers(true).then(
+        (list) => {
+          if (!alive) return;
+          setContainers([...list]);
+          setReady(true);
+          void refreshBackgroundSchedule();
+          // Reprise des fusions coupées, avant que l'utilisateur ne touche aux fichiers.
+          for (const c of list) void runExclusive(c.id, async () => undefined).catch((e) => logError("merge:recovery", e));
+        },
+        (e) => {
+          if (!alive) return;
+          void logError("repos:load", e);
+          const tr = tRef.current;
+          showAlert(tr("g.err.reposLoadTitle"), tr("g.err.reposLoad"), [{ text: tr("g.err.retry"), onPress: load }]);
+        }
+      );
+    };
+    load();
     return () => {
+      alive = false;
       unsub();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Synchronisation à l'ouverture / à la fermeture de l'application,
@@ -91,7 +116,7 @@ export function ReposProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     startRetryWatcher();
     const syncFlag = async (flag: "onOpen" | "onClose", reason: SyncReason) => {
-      const list = await loadContainers();
+      const list = await loadContainers().catch(() => []);
       const now = Date.now();
       for (const c of list.filter((x) => x.sync[flag] && !x.merge)) {
         if (inflight.current.has(c.id)) continue;
@@ -225,6 +250,7 @@ export function ReposProvider({ children }: { children: React.ReactNode }) {
 
   async function remove(id: string) {
     const c = containers.find((x) => x.id === id);
+    await terminal.closeRepo(id);
     await removeContainer(id);
     if (c) {
       const dir = repoDir(c);

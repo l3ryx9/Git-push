@@ -7,6 +7,10 @@ name: Publier une release
 #  2. Releases → Draft a new release → crée le tag v1.0.0 → Publish (ou `git push` d'un tag v*).
 #
 # Le build lui-même est celui de build-apk.yml (réutilisé, rien n'est dupliqué).
+#
+# Signature : la clé FIXE des secrets ANDROID_* (voir docs/SIGNATURE.md), pour que les
+# mises à jour s'installent par-dessus l'ancienne version sans rien effacer. La signature
+# aléatoire reste possible en cochant la case, pour un essai jetable.
 
 on:
   push:
@@ -22,9 +26,9 @@ on:
         type: boolean
         default: false
       random_signature:
-        description: "Signature aléatoire (keystore jetable, aucun secret requis)"
+        description: "Signature aléatoire (essai jetable : impossible de mettre à jour par-dessus)"
         type: boolean
-        default: true
+        default: false
 
 permissions:
   contents: read
@@ -65,9 +69,10 @@ jobs:
       build_type: release
       abi: all
       minify: true
+      runtimes: true
       publish: true
       tag: ${{ needs.version.outputs.tag }}
       prerelease: ${{ github.event.inputs.prerelease == 'true' }}
-      # Sur un tag poussé (pas de formulaire) : signature aléatoire par défaut.
-      random_signature: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.random_signature == 'true' }}
+      # Sur un tag poussé (pas de formulaire) : toujours la clé fixe des secrets.
+      random_signature: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.random_signature == 'true' }}
     secrets: inherit

@@ -1,5 +1,6 @@
 import { Feather, Octicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
+import { Image } from "expo-image";
 import { router } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import React, { useState } from "react";
@@ -22,6 +23,8 @@ import { LanguagePicker } from "@/components/LanguagePicker";
 import { useGitHub } from "@/context/GitHubContext";
 import { useI18n } from "@/context/LanguageContext";
 import { useColors } from "@/hooks/useColors";
+
+const LOGO = require("../assets/images/icon.png");
 
 export default function LoginScreen() {
   const colors = useColors();
@@ -82,7 +85,7 @@ export default function LoginScreen() {
         {/* Logo */}
         <View style={s.logoWrap}>
           <View style={s.logoCircle}>
-            <Octicons name="mark-github" size={40} color={colors.foreground} />
+            <Image source={LOGO} style={{ width: 80, height: 80 }} contentFit="cover" accessibilityLabel="Git-Push" />
           </View>
           <Text style={s.appName}>Git-Push</Text>
           <Text style={s.tagline}>{t("login.tagline")}</Text>
@@ -200,6 +203,7 @@ function makeStyles(colors: ReturnType<typeof useColors>) {
       borderColor: colors.border,
       alignItems: "center",
       justifyContent: "center",
+      overflow: "hidden",
       marginBottom: 16,
     },
     appName: {

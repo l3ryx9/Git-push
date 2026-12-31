@@ -26,7 +26,7 @@ Deux façons de le lancer, depuis le téléphone :
 1. **Actions** → **Publier une release** → **Run workflow** → saisis la version (`v1.0.0`, ou `v1.0.0-beta.1` pour une pré-version).
 2. **Releases** → **Draft a new release** → crée le tag `v1.0.0` → **Publish**. (Un `git push` d'un tag `v*` fait pareil.)
 
-La version doit avoir la forme `v1.2.3` : sinon le workflow s'arrête tout de suite avec un message clair. Une version avec un tiret (`-beta.1`) est automatiquement marquée « pré-version ». Le build est celui de `build-apk.yml` (réutilisé), avec tes secrets de signature s'ils sont définis.
+La version doit avoir la forme `v1.2.3` : sinon le workflow s'arrête tout de suite avec un message clair. Une version avec un tiret (`-beta.1`) est automatiquement marquée « pré-version ». Le build est celui de `build-apk.yml` (réutilisé), signé avec ta clé fixe : les 4 secrets `ANDROID_*` sont nécessaires (voir [SIGNATURE.md](SIGNATURE.md)), sauf si tu coches « signature aléatoire ».
 
 ## Secrets et variables (facultatifs)
 
@@ -41,7 +41,7 @@ Dépôt → Settings → Secrets and variables → Actions.
 
 ## Signature
 
-- **Sans keystore** : l'APK release est signé avec la clé de debug du modèle Expo. Il s'installe normalement ; c'est suffisant pour un usage personnel. Il n'est pas publiable sur le Play Store.
+- **Sans keystore** : l'APK release est signé avec la clé de debug du modèle Expo. Il s'installe normalement ; c'est suffisant pour un usage personnel. Il n'est pas publiable sur le Play Store. **Cette clé est publique** : un APK piégé signé avec elle peut remplacer l'app et lire ses données. Préfère ta propre clé ([SIGNATURE.md](SIGNATURE.md)).
 - **Avec keystore** : renseigne les 4 secrets `ANDROID_*`. `ci/sign-android.js` branche alors la vraie signature sur le build release.
 
 ## Relances automatiques

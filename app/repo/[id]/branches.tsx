@@ -11,6 +11,9 @@ import { useRepos } from "@/context/ReposContext";
 import { useColors } from "@/hooks/useColors";
 import { showAlert, showConfirm } from "@/utils/dialogs";
 import { showTypedConfirm } from "@/utils/safeConfirm";
+import { isTerminalBusy } from "@/utils/terminal/busy";
+import { rebaseOnto, type MoveOutcome } from "@/utils/git/history";
+import { saveBackup } from "@/utils/git/backups";
 import * as engine from "@/utils/git/engine";
 import type { MergeOutcome } from "@/utils/git/engine";
 import { mergeRefIntoContainer } from "@/utils/git/sync";
@@ -79,6 +82,45 @@ export default function BranchesScreen() {
   const checkout = (name: string, remote?: string) =>
     act("checkout", () => repos.run(id, "checkout", (ctx) => engine.checkoutBranch(ctx.dir, name, remote)));
 
+  function rebase(ref: string, label: string, newBranch?: string) {
+    const branch = data?.current ?? "";
+    void repos
+      .run(id, "rebase", (ctx) => {
+        if (isTerminalBusy(id)) throw engine.codeError("TerminalBusy");
+        return rebaseOnto(ctx, ref, { newBranch });
+      })
+      .then((r: MoveOutcome) => {
+        if (r.kind === "uptodate") return showToast(t("g.merge.uptodate"), "success", t("g.op.rebase"));
+        if (r.emptied.length) showAlert(t("g.op.rebase"), t("g.rw.emptied", { list: r.emptied.join(", ") }));
+        showToast(r.kind === "branch" ? t("g.rw.branchDone", { name: r.name }) : t("g.rw.done"), "success", t("g.op.rebase"));
+      })
+      .catch((e) => {
+        if (e?.code !== "RewritePublished") return showAlert(t("g.op.rebase"), describeError(e, t));
+        showConfirm({
+          title: t("g.rw.publishedTitle"),
+          message: t("g.rw.publishedBody", { branch }),
+          confirmText: t("g.rw.toBranch"),
+          cancelText: t("msg.cancel"),
+          onConfirm: () => rebase(ref, label, `${branch}-${label.replace(/[^A-Za-z0-9_-]+/g, "-")}`),
+        });
+      })
+      .finally(() => void load());
+  }
+
+  const rebaseAction = (ref: string, label: string): SheetAction => ({
+    label: t("g.rebase.action", { branch: data?.current ?? "" }),
+    icon: "layers",
+    onPress: () =>
+      showConfirm({
+        title: t("g.op.rebase"),
+        message: t("g.rebase.body", { branch: data?.current ?? "", onto: label }),
+        confirmText: t("g.op.rebase"),
+        cancelText: t("msg.cancel"),
+        destructive: true,
+        onConfirm: () => rebase(ref, label),
+      }),
+  });
+
   function localActions(name: string) {
     const isCurrent = name === data?.current;
     const actions: SheetAction[] = [];
@@ -92,6 +134,7 @@ export default function BranchesScreen() {
             afterMerge(await repos.withBusy(id, "merge", () => mergeRefIntoContainer(id, `refs/heads/${name}`, name)))
           ),
       });
+      actions.push(rebaseAction(`refs/heads/${name}`, name));
     }
     actions.push({ label: t("g.files.rename"), icon: "edit-2", onPress: () => setPrompt({ kind: "rename", name }) });
     if (!isCurrent) {
@@ -106,7 +149,15 @@ export default function BranchesScreen() {
             confirmText: t("g.common.delete"),
             cancelText: t("msg.cancel"),
             destructive: true,
-            onConfirm: () => void act("delete", () => repos.run(id, "delete", (ctx) => engine.deleteBranch(ctx.dir, name))),
+            onConfirm: () =>
+              void act("delete", () =>
+                repos.run(id, "delete", async (ctx) => {
+                  // Les commits de la branche restent récupérables (points de secours).
+                  const oid = await engine.resolveOrNull(ctx.dir, `refs/heads/${name}`);
+                  if (oid) await saveBackup(ctx.dir, "branch", oid, name);
+                  await engine.deleteBranch(ctx.dir, name);
+                })
+              ),
           }),
       });
     }
@@ -129,6 +180,7 @@ export default function BranchesScreen() {
                 ),
             }
           : { label: t("g.branches.checkoutTrack"), icon: "download", onPress: () => void checkout(name, remote) },
+        rebaseAction(`refs/remotes/${remote}/${name}`, `${remote}/${name}`),
         {
           label: t("g.branches.deleteRemote"),
           icon: "trash-2",

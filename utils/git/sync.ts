@@ -10,6 +10,8 @@ import { AppState } from "react-native";
 import { redactSecrets } from "../ai/pure";
 import { logError } from "../errorLog";
 import { reportSyncToWidget } from "../native";
+import { isTerminalBusy } from "../terminal/busy";
+import { isSshUrl } from "./sshPure";
 import * as engine from "./engine";
 import type { MergeOutcome, Progress, SyncSummary } from "./engine";
 import {
@@ -18,6 +20,7 @@ import {
   getContainer,
   hostOf,
   loadContainers,
+  repoDir,
   updateContainer,
   type SyncReason,
 } from "./store";
@@ -25,10 +28,27 @@ import { recordSync } from "./syncLog";
 
 const chains = new Map<string, Promise<unknown>>();
 
+/** Reprend une fusion coupée en route (app tuée, batterie…). À n'appeler que sous le verrou du dépôt. */
+async function recoverContainer(id: string) {
+  const c = await getContainer(id);
+  if (!c) return;
+  const recovery = await engine.recoverMerge(repoDir(c));
+  if (recovery.kind === "conflict" && !c.merge) await updateContainer(id, { merge: recovery.merge });
+  if (recovery.kind === "rolledback") void logError("merge:recovery", new Error("Interrupted merge rolled back; the next sync redoes it."));
+}
+
+/** La synchro ne doit pas commiter des fichiers qu'une commande du terminal est en train d'écrire. */
+function refuseWhileTerminalRuns(id: string) {
+  if (isTerminalBusy(id)) throw engine.codeError("TerminalBusy");
+}
+
 /** Exécute fn après les opérations déjà en cours sur ce dépôt. */
 export function runExclusive<T>(id: string, fn: () => Promise<T>): Promise<T> {
   const prev = chains.get(id) ?? Promise.resolve();
-  const next = prev.catch(() => undefined).then(fn);
+  const next = prev.catch(() => undefined).then(async () => {
+    await recoverContainer(id);
+    return fn();
+  });
   chains.set(
     id,
     next.catch(() => undefined)
@@ -41,6 +61,7 @@ export async function syncContainer(id: string, reason: SyncReason, onProgress?:
     const c = await getContainer(id);
     if (!c) throw engine.codeError("ContainerNotFound");
     if (c.merge) throw engine.codeError("MergePending");
+    refuseWhileTerminalRuns(id);
     const ctx = await ctxFor(c, onProgress);
     try {
       const { summary, merge } = await engine.syncRepo(ctx, {
@@ -76,6 +97,7 @@ export async function pullContainer(id: string, onProgress?: (p: Progress) => vo
     const c = await getContainer(id);
     if (!c) throw engine.codeError("ContainerNotFound");
     if (c.merge) throw engine.codeError("MergePending");
+    refuseWhileTerminalRuns(id);
     const outcome = await engine.pullRemote(await ctxFor(c, onProgress));
     if (outcome.kind === "conflict") await updateContainer(id, { merge: outcome.merge });
     return outcome;
@@ -88,6 +110,7 @@ export async function mergeRefIntoContainer(id: string, ref: string, label: stri
     const c = await getContainer(id);
     if (!c) throw engine.codeError("ContainerNotFound");
     if (c.merge) throw engine.codeError("MergePending");
+    refuseWhileTerminalRuns(id);
     const outcome = await engine.mergeInto(await ctxFor(c), ref, label);
     if (outcome.kind === "conflict") await updateContainer(id, { merge: outcome.merge });
     return outcome;
@@ -97,7 +120,8 @@ export async function mergeRefIntoContainer(id: string, ref: string, label: stri
 // ─── Retour du réseau ─────────────────────────────────────────────────────────
 
 async function isOnline(url: string): Promise<boolean> {
-  const host = hostOf(url) || "github.com";
+  // SSH : le serveur n'a pas forcément de site web, on teste seulement l'accès à Internet.
+  const host = (isSshUrl(url) ? "" : hostOf(url)) || "github.com";
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 8000);
   try {
@@ -118,7 +142,8 @@ export async function retryPendingSyncs(): Promise<number> {
   retryRunning = true;
   let done = 0;
   try {
-    const pending = (await loadContainers()).filter((c) => c.pendingRetry && !c.merge);
+    // Liste illisible : on réessaiera au prochain passage.
+    const pending = (await loadContainers().catch(() => [])).filter((c) => c.pendingRetry && !c.merge);
     for (const c of pending) {
       if (!(await isOnline(c.url))) continue;
       try {
@@ -156,7 +181,8 @@ export async function runBackgroundSyncs(): Promise<void> {
   const list = await loadContainers(true);
   const now = Date.now();
   for (const c of list) {
-    if (c.merge) continue;
+    // Commande en cours : on ne consomme pas l'échéance, la synchro passera au prochain réveil.
+    if (c.merge || isTerminalBusy(c.id)) continue;
     const due = c.sync.scheduled && now - (c.lastScheduledAt ?? 0) >= c.sync.intervalMin * 60000 - 60000;
     if (!due && !c.pendingRetry) continue;
     if (due) await updateContainer(c.id, { lastScheduledAt: now });

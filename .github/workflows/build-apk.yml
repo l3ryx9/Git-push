@@ -28,6 +28,10 @@ on:
         description: "Publier l'APK dans les Releases"
         type: boolean
         default: true
+      runtimes:
+        description: "Inclure git, Node et Python dans le terminal (APK bien plus gros, arm64 seulement)"
+        type: boolean
+        default: true
       random_signature:
         description: "Signature aléatoire : génère un keystore neuf à chaque build (aucun secret requis)"
         type: boolean
@@ -52,6 +56,9 @@ on:
       publish:
         type: boolean
         default: false
+      runtimes:
+        type: boolean
+        default: true
       random_signature:
         type: boolean
         default: false
@@ -79,6 +86,7 @@ env:
   EXPO_NO_TELEMETRY: "1"
   EXPO_NO_GIT_STATUS: "1"
   PUBLISH: ${{ inputs.publish || 'false' }}
+  RUNTIMES: ${{ (github.event_name == 'push' && !inputs.build_type || inputs.runtimes) && 'true' || 'false' }}
   RANDOM_SIGN: ${{ inputs.random_signature && 'true' || 'false' }}
 
 jobs:
@@ -165,6 +173,10 @@ jobs:
             console.log("app.json nettoyé pour un build local");
           '
 
+      - name: Préparer git, Node et Python (terminal)
+        if: env.RUNTIMES == 'true'
+        run: node ci/runtimes/fetch.mjs
+
       - name: Générer le projet Android (expo prebuild)
         run: npx expo prebuild --platform android --clean --no-install
 
@@ -223,7 +235,7 @@ jobs:
             echo "Keystore aléatoire généré (alias : $ANDROID_KEY_ALIAS)."
           else
             if [ "$PUBLISH" = "true" ] && [ -z "$KS_B64" ]; then
-              echo "::error::Publication refusée : configure ANDROID_KEYSTORE_BASE64 et les trois secrets de signature (ou active « signature aléatoire »)."
+              echo "::error::Publication refusée : configure ANDROID_KEYSTORE_BASE64 et les trois secrets de signature (voir docs/SIGNATURE.md), ou coche « signature aléatoire »."
               exit 1
             fi
             if [ -n "$KS_B64" ]; then

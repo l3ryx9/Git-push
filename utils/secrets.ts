@@ -2,8 +2,10 @@
  * Coffre à secrets : tokens GitHub / forges, clés API IA, mots de passe.
  * Stockés dans le coffre du téléphone (Android Keystore / iOS Keychain) via
  * expo-secure-store au lieu d'AsyncStorage (texte en clair). Si le coffre est
- * indisponible (web, appareil défaillant), repli sur AsyncStorage : l'app
- * continue de fonctionner et l'écran « Maintenance » le signale.
+ * indisponible (appareil défaillant), un nouveau secret reste en mémoire jusqu'à
+ * la fermeture de l'app, et l'écran « Maintenance » le signale : il n'est jamais
+ * écrit en clair (le terminal pourrait le lire). Sur le web, sans coffre et sans
+ * terminal, le repli sur AsyncStorage reste.
  *
  * Les anciennes valeurs en clair sont migrées automatiquement au premier accès.
  */
@@ -81,8 +83,12 @@ export async function setSecret(key: string, value: string | null): Promise<void
       degraded = true;
     }
   }
-  if (value === null || value === "") await AsyncStorage.removeItem(`@${sk(key)}`).catch(() => undefined);
-  else await AsyncStorage.setItem(`@${sk(key)}`, value).catch(() => undefined);
+  if (Platform.OS === "web" && value) {
+    await AsyncStorage.setItem(`@${sk(key)}`, value).catch(() => undefined);
+    return;
+  }
+  // Suppression, ou coffre indisponible : l'ancienne copie en clair, périmée, est retirée.
+  await AsyncStorage.removeItem(`@${sk(key)}`).catch(() => undefined);
 }
 
 // ─── Token GitHub principal ───────────────────────────────────────────────────

@@ -1,4 +1,4 @@
-import { useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import React, { useEffect, useState } from "react";
 import { ActivityIndicator, FlatList, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -8,13 +8,15 @@ import { IconBtn, MONO, ScreenHeader, describeError } from "@/components/GitUi";
 import { useI18n } from "@/context/LanguageContext";
 import { useRepos } from "@/context/ReposContext";
 import { useColors } from "@/hooks/useColors";
+import { safeRouteRelPath } from "@/utils/git/securityPure";
 import { isBinary, unifiedDiff, type DiffResult } from "@/utils/git/diff";
 import * as engine from "@/utils/git/engine";
 import { decodeUtf8 } from "@/utils/git/fs";
 
 /** Diff d'un fichier entre deux révisions : oid de commit, « HEAD », « WORKDIR » ou vide (= absent). */
 export default function DiffScreen() {
-  const { id, path = "", from = "", to = "" } = useLocalSearchParams<{ id: string; path: string; from?: string; to?: string }>();
+  const { id, path: raw = "", from = "", to = "" } = useLocalSearchParams<{ id: string; path: string; from?: string; to?: string }>();
+  const path = safeRouteRelPath(raw) ?? ""; // un lien externe ne doit pas sortir du dépôt
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const { t } = useI18n();
@@ -51,7 +53,14 @@ export default function DiffScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <AppBackground />
-      <ScreenHeader art="changes" title={name} subtitle={sub} right={<IconBtn icon={full ? "minimize-2" : "maximize-2"} label={t(full ? "a11y.collapse" : "a11y.expand")} onPress={() => setFull((v) => !v)} />} />
+      <ScreenHeader art="changes" title={name} subtitle={sub} right={
+        <View style={{ flexDirection: "row" }}>
+          {to === "WORKDIR" ? (
+            <IconBtn icon="check-square" label={t("g.lines.title")} onPress={() => router.push({ pathname: "/repo/[id]/lines", params: { id, path } } as any)} />
+          ) : null}
+          <IconBtn icon={full ? "minimize-2" : "maximize-2"} label={t(full ? "a11y.collapse" : "a11y.expand")} onPress={() => setFull((v) => !v)} />
+        </View>
+      } />
       {error ? (
         <Text style={{ color: colors.destructive, padding: 20 }}>{error}</Text>
       ) : binary ? (

@@ -9,10 +9,12 @@ import * as git from "isomorphic-git";
 
 import { createDirMemo, findSecrets, isBlockingSecret } from "@/utils/ai/pure";
 import { hasConflictMarkers, isBinary, merge3 } from "./diff";
-import { decodeUtf8, encodeUtf8, fs, onRepoWrite, pathExists, pathInfo, readBytes, removePath, writeBytesDeep } from "./fs";
+import { decodeUtf8, encodeUtf8, fs, movePath, onRepoWrite, pathExists, pathInfo, readBytes, removePath, writeBytesDeep } from "./fs";
 import { http, httpInsecure } from "./http";
+import { isSshUrl, sshHttpClient, transportUrl, type SshRunner } from "./sshPure";
 import { buildGitGraph, type GitGraphData } from "./graphPure";
 import { autoStagePaths, isSensitiveFile, stripForeignAuth, untrackedAtRisk, untrackedFromMatrix } from "./securityPure";
+import { isLfsPointer, lfsPatterns, matchesPattern } from "./lfsPure";
 import { isCappedCount, isMassDeletion, isValidRefName, lostExecutableBit, MODE_EXEC, overlapPaths } from "./safetyPure";
 export type { GraphCommit, GitGraphData } from "./graphPure";
 
@@ -33,6 +35,8 @@ export interface GitCtx {
    */
   credHosts?: string[];
   onProgress?: (p: Progress) => void;
+  /** Exécute une commande Git sur un serveur SSH (adresses git@… et ssh://…). */
+  ssh?: SshRunner;
 }
 
 export type FileKind = "new" | "added" | "modified" | "deleted";
@@ -52,7 +56,12 @@ export interface MergeState {
   conflicts: string[];
   resolved: string[];
   touched: string[];
+  /** « pick » : reprise d'un seul commit (cherry-pick) ; son auteur est conservé. */
+  kind?: "pick";
+  author?: CommitAuthor;
 }
+
+export type CommitAuthor = Author & { timestamp: number; timezoneOffset: number };
 
 export type MergeOutcome =
   | { kind: "uptodate" }
@@ -82,6 +91,7 @@ export function codeError(code: string, message?: string, data?: unknown): Error
 
 export function isNetworkError(e: any): boolean {
   if (!e) return false;
+  if (typeof e.code === "string" && e.code.startsWith("Ssh")) return e.code === "SshNetwork";
   if (e.code === "HttpError") {
     const s = Number(e.data?.statusCode);
     return s >= 500 || s === 408 || s === 429;
@@ -95,7 +105,7 @@ export function isNetworkError(e: any): boolean {
 // ─── Cache (packfiles gardés en mémoire entre les commandes) ──────────────────
 
 const caches = new Map<string, object>();
-function cacheFor(dir: string): object {
+export function cacheFor(dir: string): object {
   let c = caches.get(dir);
   if (!c) {
     c = {};
@@ -114,6 +124,23 @@ function httpFor(ctx: GitCtx): git.HttpClient {
   return {
     request: (req: git.GitHttpRequest) => base.request({ ...req, headers: stripForeignAuth(req.url, req.headers, ctx.credHosts) }),
   };
+}
+
+/**
+ * Ce qu'il faut passer à isomorphic-git pour joindre un remote : HTTP (avec les identifiants
+ * du dépôt) ou SSH (avec la clé du téléphone, sans jamais envoyer de mot de passe).
+ */
+async function transport(ctx: GitCtx, remote: string, push = false): Promise<any> {
+  const read = async (key: string) => (await git.getConfig({ fs, dir: ctx.dir, path: `remote.${remote}.${key}` })) as string | undefined;
+  const address = (push ? await read("pushurl") : undefined) ?? (await read("url")) ?? "";
+  if (!isSshUrl(address)) return { http: httpFor(ctx), ...remoteOpts(ctx) };
+  return sshTransport(ctx, address);
+}
+
+function sshTransport(ctx: GitCtx, address: string) {
+  if (!ctx.ssh) throw codeError("SshUnavailable");
+  const { onProgress } = remoteOpts(ctx) as { onProgress?: git.ProgressCallback };
+  return { http: sshHttpClient(ctx.ssh), url: transportUrl(address), onProgress };
 }
 
 function remoteOpts(ctx: GitCtx) {
@@ -151,7 +178,7 @@ export async function currentBranch(dir: string): Promise<string | null> {
   }
 }
 
-async function requireBranch(dir: string): Promise<string> {
+export async function requireBranch(dir: string): Promise<string> {
   const b = await currentBranch(dir);
   if (!b) throw codeError("NoBranch");
   return b;
@@ -165,17 +192,18 @@ export async function cloneRepo(
   opts: { ref?: string; depth?: number; singleBranch?: boolean }
 ): Promise<void> {
   const dir = ctx.dir;
+  const ssh = isSshUrl(url);
   await git.clone({
     fs,
-    http: httpFor(ctx),
     dir,
-    url,
     ref: opts.ref || undefined,
     singleBranch: !!opts.singleBranch,
     depth: opts.depth && opts.depth > 0 ? opts.depth : undefined,
     cache: cacheFor(dir),
-    ...remoteOpts(ctx),
+    ...(ssh ? sshTransport(ctx, url) : { http: httpFor(ctx), url, ...remoteOpts(ctx) }),
   });
+  // isomorphic-git a enregistré l'adresse factice du transport : on remet la vraie.
+  if (ssh) await git.setConfig({ fs, dir, path: "remote.origin.url", value: url });
   // Dépôt distant vide : on place HEAD sur une branche « main » non née.
   if (!(await resolveOrNull(dir, "HEAD"))) {
     await git.writeRef({ fs, dir, ref: "HEAD", value: `refs/heads/${opts.ref || "main"}`, symbolic: true, force: true });
@@ -270,7 +298,7 @@ export async function discardChanges(dir: string, items: FileStatus[]) {
   }
 }
 
-async function ensureClean(dir: string) {
+export async function ensureClean(dir: string) {
   const dirty = (await getStatus(dir)).filter((s) => s.staged || (s.unstaged && s.kind !== "new"));
   if (dirty.length) throw codeError("DirtyWorktree", undefined, { files: dirty.map((d) => d.path) });
 }
@@ -280,7 +308,7 @@ async function ensureClean(dir: string) {
  * les ignore volontairement, mais la fusion écrivait la version distante par-dessus,
  * puis « Abandonner » les supprimait.
  */
-async function ensureUntrackedSafe(dir: string, theirOid: string) {
+export async function ensureUntrackedSafe(dir: string, theirOid: string) {
   const matrix = (await getStatus(dir)).map((x) => [x.path, ...x.row] as [string, number, number, number]);
   const untracked = untrackedFromMatrix(matrix);
   if (!untracked.length) return;
@@ -299,7 +327,7 @@ async function ensureUntrackedSafe(dir: string, theirOid: string) {
  * En cas d'échec, la branche revient sur son commit d'origine (AUDIT-013) : sinon la
  * synchro suivante commitait l'inverse des changements distants et le poussait.
  */
-async function checkoutOrRollback(dir: string, branch: string, previousOid: string | null) {
+export async function checkoutOrRollback(dir: string, branch: string, previousOid: string | null) {
   try {
     await git.checkout({ fs, dir, ref: branch, cache: cacheFor(dir) });
   } catch (e) {
@@ -318,7 +346,7 @@ async function checkoutOrRollback(dir: string, branch: string, previousOid: stri
  * Rend leur mode 100755 aux fichiers exécutables dans un parent : le stockage Android ne
  * conserve pas ce bit et `git add` les réenregistrait en 100644 (build cassé sur la CI).
  */
-async function restoreExecutableModes(dir: string, parents: string[]) {
+export async function restoreExecutableModes(dir: string, parents: string[]) {
   const cache = cacheFor(dir);
   const fix = new Map<string, string>();
   for (const ref of parents) {
@@ -342,14 +370,30 @@ async function restoreExecutableModes(dir: string, parents: string[]) {
   }
 }
 
-export async function commitStaged(ctx: GitCtx, message: string, parents?: string[]): Promise<string> {
+/**
+ * Refuse d'agir sur un merge, rebase ou cherry-pick laissé en plan par git dans le terminal :
+ * l'app commiterait les marqueurs de conflit, puis les enverrait.
+ */
+export async function ensureNoExternalOp(dir: string) {
+  for (const mark of ["MERGE_HEAD", "rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD", "REVERT_HEAD"]) {
+    if (await pathExists(`${dir}/.git/${mark}`)) throw codeError("ExternalGitOp");
+  }
+}
+
+export async function commitStaged(
+  ctx: GitCtx,
+  message: string,
+  parents?: string[],
+  opts: { author?: CommitAuthor; modesFrom?: string[] } = {}
+): Promise<string> {
+  await ensureNoExternalOp(ctx.dir);
   const head = parents ? null : await resolveOrNull(ctx.dir, "HEAD");
-  await restoreExecutableModes(ctx.dir, parents ?? (head ? [head] : []));
+  await restoreExecutableModes(ctx.dir, opts.modesFrom ?? parents ?? (head ? [head] : []));
   return git.commit({
     fs,
     dir: ctx.dir,
     message,
-    author: ctx.author,
+    author: opts.author ?? ctx.author,
     committer: ctx.author,
     parent: parents,
     cache: cacheFor(ctx.dir),
@@ -361,14 +405,13 @@ export async function commitStaged(ctx: GitCtx, message: string, parents?: strin
 export async function fetchRemote(ctx: GitCtx, remote = ctx.remote, tags = false) {
   return git.fetch({
     fs,
-    http: httpFor(ctx),
     dir: ctx.dir,
     remote,
     singleBranch: false,
     tags,
     prune: true,
     cache: cacheFor(ctx.dir),
-    ...remoteOpts(ctx),
+    ...(await transport(ctx, remote)),
   });
 }
 
@@ -381,17 +424,16 @@ async function fetchBranch(ctx: GitCtx, branch: string) {
   try {
     return await git.fetch({
       fs,
-      http: httpFor(ctx),
       dir: ctx.dir,
       remote: ctx.remote,
       ref: branch,
       singleBranch: true,
       tags: false,
       cache: cacheFor(ctx.dir),
-      ...remoteOpts(ctx),
+      ...(await transport(ctx, ctx.remote)),
     });
   } catch (e: any) {
-    if (isNetworkError(e) || e?.code === "HttpError" || e?.code === "UserCanceledError") throw e;
+    if (isNetworkError(e) || e?.code === "HttpError" || e?.code === "UserCanceledError" || String(e?.code).startsWith("Ssh")) throw e;
     return fetchRemote(ctx);
   }
 }
@@ -409,16 +451,17 @@ export async function pushRemote(
 ) {
   const res = await git.push({
     fs,
-    http: httpFor(ctx),
     dir: ctx.dir,
     remote: opts.remote ?? ctx.remote,
-    ref: branch,
-    remoteRef: opts.remoteRef,
+    // Suppression : on nomme la branche du SERVEUR. Sinon isomorphic-git exige une branche locale
+    // du même nom, et suit son « upstream » : il pourrait supprimer une autre branche distante.
+    ref: opts.delete ? "HEAD" : branch,
+    remoteRef: opts.delete ? opts.remoteRef ?? `refs/heads/${branch}` : opts.remoteRef,
     force: !!opts.force,
     delete: !!opts.delete,
     onProgress: ctx.onProgress,
     cache: cacheFor(ctx.dir),
-    ...remoteOpts(ctx),
+    ...(await transport(ctx, opts.remote ?? ctx.remote, true)),
   });
   if (!res.ok) {
     const details = Object.values(res.refs ?? {})
@@ -432,7 +475,7 @@ export async function pushRemote(
 
 // ─── Fusion ───────────────────────────────────────────────────────────────────
 
-async function readBlobOrNull(dir: string, commitOid: string, filepath: string): Promise<Uint8Array | null> {
+export async function readBlobOrNull(dir: string, commitOid: string, filepath: string): Promise<Uint8Array | null> {
   try {
     const { blob } = await git.readBlob({ fs, dir, oid: commitOid, filepath, cache: cacheFor(dir) });
     return blob;
@@ -441,7 +484,7 @@ async function readBlobOrNull(dir: string, commitOid: string, filepath: string):
   }
 }
 
-async function blobByOid(dir: string, oid: string): Promise<Uint8Array> {
+export async function blobByOid(dir: string, oid: string): Promise<Uint8Array> {
   const { blob } = await git.readBlob({ fs, dir, oid, cache: cacheFor(dir) });
   return blob;
 }
@@ -453,7 +496,7 @@ async function blobByOid(dir: string, oid: string): Promise<Uint8Array> {
  * marqueurs de conflit. Gère correctement les fichiers binaires et les
  * suppressions. Les fichiers sans conflit sont indexés.
  */
-async function materializeMerge(
+export async function materializeMerge(
   dir: string,
   baseOid: string | null,
   oursOid: string,
@@ -532,6 +575,176 @@ async function materializeMerge(
   return { conflicts, touched };
 }
 
+// ─── Journal de fusion ────────────────────────────────────────────────────────
+//
+// Écrit AVANT de toucher à la branche ou aux fichiers. Si l'application est tuée en
+// plein travail, il permet soit de revenir à l'état d'avant (la fusion sera refaite),
+// soit, quand les conflits étaient déjà en place, de retrouver leur état. Sans lui, la
+// synchro suivante commitait un travail à moitié fait (marqueurs de conflit, ou
+// annulation des changements distants) puis l'envoyait sur le serveur.
+
+export interface MergeJournal {
+  branch: string;
+  oursOid: string | null;
+  theirOid: string;
+  /** Fichiers non suivis présents avant la fusion : jamais supprimés au retour en arrière. */
+  keep: string[];
+  /** Renseigné une fois les conflits entièrement écrits dans la copie de travail. */
+  merge?: MergeState;
+}
+
+export type Recovery = { kind: "none" } | { kind: "conflict"; merge: MergeState } | { kind: "rolledback" };
+
+const journalPath = (dir: string) => `${dir}/.git/gitpush-merge.json`;
+
+export async function writeJournal(dir: string, journal: MergeJournal) {
+  // Fichier temporaire puis renommage : un journal n'est jamais lu à moitié écrit.
+  const tmp = `${journalPath(dir)}.tmp`;
+  await writeBytesDeep(tmp, encodeUtf8(JSON.stringify(journal)));
+  await movePath(tmp, journalPath(dir));
+}
+
+async function readJournal(dir: string): Promise<MergeJournal | null> {
+  const bytes = await readBytes(journalPath(dir));
+  if (!bytes) return null;
+  try {
+    const j = JSON.parse(decodeUtf8(bytes)) as MergeJournal;
+    return j && j.branch && j.theirOid ? j : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function clearJournal(dir: string) {
+  await removePath(journalPath(dir));
+}
+
+const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((v, i) => v === b[i]);
+
+/** Fichiers qui diffèrent entre deux commits (null : arbre vide). */
+export async function changedPaths(dir: string, a: string | null, b: string): Promise<string[]> {
+  const out: string[] = [];
+  await git.walk({
+    fs,
+    dir,
+    cache: cacheFor(dir),
+    trees: [git.TREE({ ref: a ?? EMPTY_TREE }), git.TREE({ ref: b })],
+    map: async (filepath: string, entries: any[]) => {
+      if (filepath === ".") return undefined;
+      const [A, B] = entries;
+      const [oa, ob] = await Promise.all([A, B].map((e) => (e ? e.oid() : Promise.resolve(null))));
+      if (oa === ob) return null;
+      const types = await Promise.all([A, B].map((e) => (e ? e.type() : Promise.resolve(null))));
+      if (types.includes("blob")) out.push(filepath);
+      return undefined;
+    },
+  });
+  return out;
+}
+
+/** Remet la branche, les fichiers touchés par la fusion et l'index comme avant celle-ci. */
+async function rollbackMerge(dir: string, journal: MergeJournal) {
+  const { branch, oursOid, theirOid, keep } = journal;
+  const ref = `refs/heads/${branch}`;
+  if ((await resolveOrNull(dir, ref)) !== oursOid) {
+    if (oursOid) await git.writeRef({ fs, dir, ref, value: oursOid, force: true });
+    else await git.deleteRef({ fs, dir, ref });
+  }
+  dropCache(dir);
+  const cache = cacheFor(dir);
+  const paths = await changedPaths(dir, oursOid, theirOid);
+  const backup = `${dir}/.git/gitpush-recovery/${theirOid.slice(0, 7)}-${Date.now().toString(36)}`;
+  const restore = new Map<string, Uint8Array>();
+
+  // Suppressions d'abord : un fichier ajouté peut occuper la place d'un dossier à recréer.
+  for (const filepath of paths) {
+    const abs = `${dir}/${filepath}`;
+    const ours = oursOid ? await readBlobOrNull(dir, oursOid, filepath) : null;
+    const theirs = await readBlobOrNull(dir, theirOid, filepath);
+    const current = await readBytes(abs);
+    if (ours) {
+      if (current && sameBytes(current, ours)) continue;
+      // Contenu qui n'est ni « avant » ni « distant » : copie de secours avant de l'écraser.
+      if (current && !(theirs && sameBytes(current, theirs))) await writeBytesDeep(`${backup}/${filepath}`, current);
+      restore.set(filepath, ours);
+    } else if (current && theirs && sameBytes(current, theirs) && !keep.includes(filepath)) {
+      await removePath(abs);
+    }
+  }
+  for (const [filepath, bytes] of restore) {
+    const abs = `${dir}/${filepath}`;
+    if ((await pathInfo(abs)).isDirectory) await removePath(abs);
+    await writeBytesDeep(abs, bytes);
+  }
+  for (const filepath of paths) {
+    try {
+      if (oursOid) await git.resetIndex({ fs, dir, filepath, ref: oursOid, cache });
+      else await git.remove({ fs, dir, filepath, cache });
+    } catch {
+      /* absent de l'index */
+    }
+  }
+  dropCache(dir);
+}
+
+/** Le commit qui conclut cette fusion (ou cette reprise) existe-t-il déjà ? */
+function isConcluded(commit: { parent: string[]; message: string }, merge: MergeState): boolean {
+  if (merge.kind !== "pick") return commit.parent.includes(merge.theirOid);
+  return commit.parent[0] === merge.oursOid && commit.message.trim() === merge.message.trim();
+}
+
+/**
+ * À appeler avant toute opération sur un dépôt (sous son verrou) : remet au propre une
+ * fusion coupée en route, ou rend l'état des conflits qui n'avait pas pu être mémorisé.
+ */
+export async function recoverMerge(dir: string): Promise<Recovery> {
+  const journal = await readJournal(dir);
+  if (!journal) return { kind: "none" };
+  if (journal.merge) {
+    const head = await resolveOrNull(dir, "HEAD");
+    const commit = head ? await git.readCommit({ fs, dir, oid: head, cache: cacheFor(dir) }).catch(() => null) : null;
+    if (!commit || !isConcluded(commit.commit, journal.merge)) return { kind: "conflict", merge: journal.merge };
+    await clearJournal(dir); // le commit de fusion existe déjà
+    return { kind: "none" };
+  }
+  await rollbackMerge(dir, journal);
+  await clearJournal(dir);
+  return { kind: "rolledback" };
+}
+
+/** Exécute une étape qui modifie la branche ou les fichiers, sous la protection du journal. */
+export async function journaled<T>(dir: string, journal: MergeJournal, step: () => Promise<T>): Promise<T> {
+  await writeJournal(dir, journal);
+  try {
+    return await step();
+  } catch (e) {
+    try {
+      await rollbackMerge(dir, journal);
+      await clearJournal(dir);
+    } catch {
+      /* le journal reste : reprise à la prochaine opération */
+    }
+    throw e;
+  }
+}
+
+export async function untrackedPaths(dir: string): Promise<string[]> {
+  return untrackedFromMatrix((await getStatus(dir)).map((x) => [x.path, ...x.row] as [string, number, number, number]));
+}
+
+/** Fichiers où des marqueurs de conflit sont APPARUS : jamais commités automatiquement. */
+export async function newConflictMarkers(dir: string, paths: string[]): Promise<string[]> {
+  const marked = (b: Uint8Array | null) => !!b && !isBinary(b) && hasConflictMarkers(decodeUtf8(b));
+  const head = await resolveOrNull(dir, "HEAD");
+  const out: string[] = [];
+  for (const p of paths) {
+    if (!marked(await readBytes(`${dir}/${p}`))) continue;
+    if (head && marked(await readBlobOrNull(dir, head, p))) continue;
+    out.push(p);
+  }
+  return out;
+}
+
 /**
  * Fusionne `theirsRef` dans la branche courante.
  * Avance rapide si possible, sinon commit de fusion ; en cas de conflit, la
@@ -539,6 +752,9 @@ async function materializeMerge(
  */
 export async function mergeInto(ctx: GitCtx, theirsRef: string, label: string): Promise<MergeOutcome> {
   const dir = ctx.dir;
+  await ensureNoExternalOp(dir);
+  const pending = await recoverMerge(dir);
+  if (pending.kind === "conflict") return pending;
   const cache = cacheFor(dir);
   const branch = await requireBranch(dir);
   const theirOid = await resolveOrNull(dir, theirsRef);
@@ -548,48 +764,58 @@ export async function mergeInto(ctx: GitCtx, theirsRef: string, label: string): 
   if (!oursOid) {
     // Branche locale encore vide : elle prend simplement la tête distante.
     await ensureUntrackedSafe(dir, theirOid);
-    await git.writeRef({ fs, dir, ref: `refs/heads/${branch}`, value: theirOid, force: true });
-    await checkoutOrRollback(dir, branch, null);
-    return { kind: "fastforward", oid: theirOid };
+    const journal: MergeJournal = { branch, oursOid: null, theirOid, keep: await untrackedPaths(dir) };
+    return journaled(dir, journal, async () => {
+      await git.writeRef({ fs, dir, ref: `refs/heads/${branch}`, value: theirOid, force: true });
+      await checkoutOrRollback(dir, branch, null);
+      await clearJournal(dir);
+      return { kind: "fastforward", oid: theirOid } as MergeOutcome;
+    });
   }
   if (oursOid === theirOid) return { kind: "uptodate" };
 
   await ensureClean(dir);
   await ensureUntrackedSafe(dir, theirOid);
   const message = `Merge ${label} into ${branch}`;
-  try {
-    const res = await git.merge({
-      fs,
-      dir,
-      ours: branch,
-      theirs: theirsRef,
-      fastForward: true,
-      abortOnConflict: true,
-      author: ctx.author,
-      committer: ctx.author,
-      message,
-      cache,
-    });
-    if (res.alreadyMerged) return { kind: "uptodate" };
-    await checkoutOrRollback(dir, branch, oursOid);
-    return res.fastForward ? { kind: "fastforward", oid: res.oid! } : { kind: "merged", oid: res.oid! };
-  } catch (e: any) {
-    if (e?.code !== "MergeConflictError" && e?.code !== "MergeNotSupportedError") throw e;
-  }
+  const journal: MergeJournal = { branch, oursOid, theirOid, keep: await untrackedPaths(dir) };
+  return journaled(dir, journal, async (): Promise<MergeOutcome> => {
+    try {
+      const res = await git.merge({
+        fs,
+        dir,
+        ours: branch,
+        theirs: theirsRef,
+        fastForward: true,
+        abortOnConflict: true,
+        author: ctx.author,
+        committer: ctx.author,
+        message,
+        cache,
+      });
+      if (!res.alreadyMerged) await checkoutOrRollback(dir, branch, oursOid);
+      await clearJournal(dir);
+      if (res.alreadyMerged) return { kind: "uptodate" };
+      return res.fastForward ? { kind: "fastforward", oid: res.oid! } : { kind: "merged", oid: res.oid! };
+    } catch (e: any) {
+      if (e?.code !== "MergeConflictError" && e?.code !== "MergeNotSupportedError") throw e;
+    }
 
-  const bases = await git.findMergeBase({ fs, dir, oids: [oursOid, theirOid], cache });
-  const baseOid = (bases && bases[0]) || null;
-  const { conflicts, touched } = await materializeMerge(dir, baseOid, oursOid, theirOid, {
-    ours: branch,
-    theirs: label,
+    const bases = await git.findMergeBase({ fs, dir, oids: [oursOid, theirOid], cache });
+    const baseOid = (bases && bases[0]) || null;
+    const { conflicts, touched } = await materializeMerge(dir, baseOid, oursOid, theirOid, {
+      ours: branch,
+      theirs: label,
+    });
+    const merge: MergeState = { oursOid, theirOid, label, message, conflicts, resolved: [], touched };
+    if (conflicts.length === 0) {
+      // Tout a pu être fusionné ligne à ligne : on crée le commit de fusion.
+      await finishMerge(ctx, merge);
+      return { kind: "merged", oid: (await resolveOrNull(dir, "HEAD")) ?? "" };
+    }
+    // Conflits entièrement écrits : le journal les garde jusqu'à la fin ou l'abandon.
+    await writeJournal(dir, { ...journal, merge });
+    return { kind: "conflict", merge };
   });
-  const merge: MergeState = { oursOid, theirOid, label, message, conflicts, resolved: [], touched };
-  if (conflicts.length === 0) {
-    // Tout a pu être fusionné ligne à ligne : on crée le commit de fusion.
-    await finishMerge(ctx, merge);
-    return { kind: "merged", oid: (await resolveOrNull(dir, "HEAD")) ?? "" };
-  }
-  return { kind: "conflict", merge };
 }
 
 export async function pullRemote(ctx: GitCtx): Promise<MergeOutcome> {
@@ -626,8 +852,23 @@ export async function finishMerge(ctx: GitCtx, merge: MergeState): Promise<strin
   const head = (await resolveOrNull(ctx.dir, "HEAD")) ?? merge.oursOid;
   // Appel répété (double appui, reprise après interruption) : pas de second commit de fusion.
   const headCommit = await git.readCommit({ fs, dir: ctx.dir, oid: head, cache: cacheFor(ctx.dir) }).catch(() => null);
-  if (headCommit?.commit.parent.includes(merge.theirOid)) return head;
-  return commitStaged(ctx, merge.message, [head, merge.theirOid]);
+  if (headCommit && isConcluded(headCommit.commit, merge)) {
+    await clearJournal(ctx.dir);
+    return head;
+  }
+  let oid: string;
+  if (merge.kind === "pick") {
+    // Tout résolu en gardant « notre » version : il n'y a rien à reprendre, pas de commit vide.
+    invalidateStatus(ctx.dir);
+    const nothing = !(await getStatus(ctx.dir)).some((s) => s.staged);
+    oid = nothing
+      ? head
+      : await commitStaged(ctx, merge.message, [head], { author: merge.author, modesFrom: [head, merge.theirOid] });
+  } else {
+    oid = await commitStaged(ctx, merge.message, [head, merge.theirOid]);
+  }
+  await clearJournal(ctx.dir);
+  return oid;
 }
 
 export async function abortMerge(dir: string, merge: MergeState) {
@@ -647,6 +888,7 @@ export async function abortMerge(dir: string, merge: MergeState) {
       }
     }
   }
+  await clearJournal(dir);
 }
 
 // ─── Synchronisation complète ─────────────────────────────────────────────────
@@ -660,6 +902,12 @@ export async function syncRepo(
   opts: { message: (files: number, branch: string) => string }
 ): Promise<{ summary: SyncSummary; merge?: MergeState }> {
   const dir = ctx.dir;
+  await ensureNoExternalOp(dir);
+  // Avant tout commit : une fusion coupée en route ne doit jamais partir telle quelle.
+  const pending = await recoverMerge(dir);
+  if (pending.kind === "conflict") {
+    return { summary: { committed: 0, pulled: "conflict", pushed: false, conflicts: pending.merge.conflicts }, merge: pending.merge };
+  }
   const branch = await requireBranch(dir);
   let committed = 0;
 
@@ -685,6 +933,10 @@ export async function syncRepo(
     // Un fichier où apparaît un nouveau jeton ou une clé privée n'est pas commité tout seul.
     const { safe, blocked } = await splitBySecrets(dir, plan.stage);
     skipped = [...skipped, ...blocked];
+    const marked = await newConflictMarkers(dir, safe);
+    if (marked.length) {
+      throw codeError("ConflictMarkers", `Sync stopped: conflict markers in ${marked.join(", ")}.`, { files: marked });
+    }
     await stagePaths(dir, safe);
     const staged = (await getStatus(dir)).filter((s) => s.staged);
     if (staged.length) {
@@ -850,6 +1102,16 @@ export async function fileAt(dir: string, rev: string, filepath: string): Promis
 
 // ─── Branches ─────────────────────────────────────────────────────────────────
 
+/** Le chemin est-il écarté par .gitignore ? (un fichier déplacé là disparaît du projet) */
+export async function isIgnored(dir: string, filepath: string): Promise<boolean> {
+  return git.isIgnored({ fs, dir, filepath });
+}
+
+/** Fichiers suivis par Git (index). */
+export async function listTracked(dir: string): Promise<string[]> {
+  return git.listFiles({ fs, dir });
+}
+
 export async function listLocalBranches(dir: string): Promise<string[]> {
   return git.listBranches({ fs, dir });
 }
@@ -864,6 +1126,7 @@ export async function createBranch(dir: string, name: string, checkout: boolean)
 }
 
 export async function checkoutBranch(dir: string, name: string, remote?: string) {
+  await ensureNoExternalOp(dir);
   await git.checkout({ fs, dir, ref: name, remote, cache: cacheFor(dir) });
 }
 
@@ -959,6 +1222,35 @@ export async function scanStaged(dir: string, paths: string[]): Promise<SecretFi
     const before = head ? await readBlobOrNull(dir, head, path) : null;
     out.push(...newSecrets(path, before, await blobByOid(dir, oid)));
   }
+  return out;
+}
+
+/** Motifs que le dépôt confie à Git LFS (.gitattributes à la racine). */
+export async function lfsTracked(dir: string): Promise<string[]> {
+  const bytes = await readBytes(`${dir}/.gitattributes`);
+  return bytes ? lfsPatterns(decodeUtf8(bytes)) : [];
+}
+
+/** Fichiers préparés que LFS devrait porter mais qui seraient enregistrés tels quels. */
+export async function lfsStagedAsPlain(dir: string, paths: string[]): Promise<string[]> {
+  const patterns = await lfsTracked(dir);
+  const wanted = new Set(paths.filter((p) => patterns.some((pat) => matchesPattern(p, pat))));
+  if (!wanted.size) return [];
+  const out: string[] = [];
+  await git.walk({
+    fs,
+    dir,
+    cache: cacheFor(dir),
+    trees: [git.STAGE()],
+    map: async (filepath: string, entries: any[]) => {
+      if (filepath === ".") return undefined;
+      const [S] = entries;
+      if (S && wanted.has(filepath) && (await S.type()) === "blob" && !isLfsPointer(await blobByOid(dir, await S.oid()))) {
+        out.push(filepath);
+      }
+      return undefined;
+    },
+  });
   return out;
 }
 
@@ -1079,7 +1371,7 @@ export async function previewSync(ctx: GitCtx): Promise<SyncPreview> {
 
 // ─── Annulation sécurisée et travail non sauvegardé ───────────────────────────
 
-async function publishedCommits(dir: string, depth: number): Promise<Set<string>> {
+export async function publishedCommits(dir: string, depth: number): Promise<Set<string>> {
   const out = new Set<string>();
   for (const { remote } of await git.listRemotes({ fs, dir })) {
     for (const name of await listRemoteBranches(dir, remote).catch(() => [] as string[])) {

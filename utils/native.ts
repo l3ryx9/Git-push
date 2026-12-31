@@ -34,6 +34,23 @@ interface NativeApi {
   setWidgetStatus(timestampMs: number, ok: boolean): void;
   /** Clé secrète des liens gitcrush://sync internes (absente des anciens builds). */
   getSyncKey?(): string;
+  /** Chemin réel, liens symboliques résolus (absente des anciens builds). */
+  realPath?(path: string): string;
+  /** Cible d'un lien symbolique, ou null ; suppression qui ne suit aucun lien (absentes des anciens builds). */
+  linkTarget?(path: string): string | null;
+  removeTree?(path: string): Promise<void>;
+  /** Git sur SSH (absentes des APK construits avant). Clés et réponses en base64 sauf la clé PEM. */
+  sshGenerateKey?(comment: string): Promise<{ privateKey: string; publicKey: string }>;
+  sshHostKey?(host: string, port: number): Promise<{ key: string; type: string; fingerprint: string }>;
+  sshExec?(
+    host: string,
+    port: number,
+    user: string,
+    privateKey: string,
+    serverKey: string,
+    command: string,
+    requestBase64: string | null
+  ): Promise<string>;
   httpRequest(
     url: string,
     method: string,
@@ -43,7 +60,19 @@ interface NativeApi {
   ): Promise<NativeHttpResponse>;
 }
 
-export const Native: NativeApi | null = requireOptionalNativeModule<NativeApi>("GitCrushNative");
+export interface TerminalApi {
+  /** Absentes des APK construits avant l'ajout du terminal. */
+  terminalStart?(key: string, command: string, cwd: string): Promise<void>;
+  terminalRead?(key: string): import("./terminal/sessions").Chunk | null;
+  terminalWrite?(key: string, text: string): Promise<boolean>;
+  terminalCloseInput?(key: string): Promise<void>;
+  terminalStop?(key: string): Promise<void>;
+  terminalCommands?(): Promise<string[]>;
+  /** git, Node et Python livrés dans l'APK ; `versions` est null s'il n'en contient pas. */
+  terminalPrepare?(): Promise<{ versions: Record<string, string> | null }>;
+}
+
+export const Native: (NativeApi & TerminalApi) | null = requireOptionalNativeModule<NativeApi & TerminalApi>("GitCrushNative");
 
 export function getWatchRules(): WatchRule[] {
   if (!Native) return [];

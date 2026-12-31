@@ -12,9 +12,11 @@ import { useGitHub } from "@/context/GitHubContext";
 import { useI18n } from "@/context/LanguageContext";
 import { useRepos } from "@/context/ReposContext";
 import { useColors } from "@/hooks/useColors";
-import { showAlert } from "@/utils/dialogs";
+import { showAlert, showConfirm } from "@/utils/dialogs";
 import { showToast } from "@/utils/toast";
 import type { Progress } from "@/utils/git/engine";
+import { getPublicKey, sshAvailable } from "@/utils/git/ssh";
+import { isSshUrl, webUrlOf } from "@/utils/git/sshPure";
 import { repoNameFromUrl, type AuthMode } from "@/utils/git/store";
 
 export default function CloneScreen() {
@@ -44,20 +46,37 @@ export default function CloneScreen() {
 
   function onUrlChange(v: string) {
     setUrl(v);
-    if (/^https?:\/\/[^/]+\//i.test(v)) {
-      const sug = suggestAuth(v, accounts);
-      setAuth(sug.auth);
+    const web = webUrlOf(v.trim());
+    if (/^https?:\/\/[^/]+\//i.test(web)) {
+      const sug = suggestAuth(web, accounts);
+      // En SSH aucun mot de passe : le compte ne sert qu'à l'API (Pull Requests, CI).
+      setAuth(isSshUrl(v) && sug.auth === "basic" ? "none" : sug.auth);
       setAccountId(sug.accountId);
     }
   }
 
   async function submit() {
     const u = url.trim();
-    if (!/^https?:\/\/.+/i.test(u)) {
-      showAlert(t("g.clone.title"), t(/^(git@|ssh:\/\/)/i.test(u) ? "g.clone.sshUnsupported" : "g.clone.badUrl"));
+    const ssh = isSshUrl(u);
+    if (!ssh && !/^https?:\/\/.+/i.test(u)) {
+      showAlert(t("g.clone.title"), t("g.clone.badUrl"));
       return;
     }
-    if (auth === "account" && !accountId) {
+    if (ssh && !sshAvailable()) {
+      showAlert(t("g.clone.title"), t("g.err.SshUnavailable"));
+      return;
+    }
+    if (ssh && !(await getPublicKey())) {
+      showConfirm({
+        title: t("g.clone.title"),
+        message: t("g.err.SshNoKey"),
+        confirmText: t("g.ssh.open"),
+        cancelText: t("msg.cancel"),
+        onConfirm: () => router.push("/ssh" as any),
+      });
+      return;
+    }
+    if (!ssh && auth === "account" && !accountId) {
       showAlert(t("g.clone.title"), t("f.auth.noAccount"));
       return;
     }
@@ -115,6 +134,12 @@ export default function CloneScreen() {
           style={{ marginBottom: 16 }}
         />
         <Field label={t("g.clone.url")} value={url} onChangeText={onUrlChange} placeholder="https://github.com/owner/repo.git" keyboardType="url" />
+        {isSshUrl(url) ? (
+          <View style={{ marginTop: -6, marginBottom: 14 }}>
+            <Text style={{ color: colors.mutedForeground, fontSize: 11, lineHeight: 15, marginBottom: 8 }}>{t("g.ssh.cloneHint")}</Text>
+            <Btn label={t("g.ssh.open")} icon="key" small onPress={() => router.push("/ssh" as any)} />
+          </View>
+        ) : null}
         <Field label={t("g.clone.name")} value={name} onChangeText={setName} placeholder={url ? repoNameFromUrl(url) : "mon-depot"} />
         <Field label={t("g.clone.branch")} value={branch} onChangeText={setBranch} placeholder={t("g.clone.branchPh")} />
         <Segmented
@@ -143,7 +168,8 @@ export default function CloneScreen() {
           <Switch value={singleBranch} onValueChange={setSingleBranch} trackColor={{ true: colors.primary }} />
         </View>
 
-        <View style={{ marginBottom: 16 }}>
+        {/* En SSH : ni certificat ni mot de passe à régler. */}
+        <View style={{ marginBottom: 16, display: isSshUrl(url) ? "none" : "flex" }}>
           <View style={{ flexDirection: "row", alignItems: "center" }}>
             <Text style={{ flex: 1, color: colors.foreground, fontSize: 14, fontFamily: "Inter_500Medium" }}>{t("n.ssl.disable")}</Text>
             <Switch value={insecureSsl} onValueChange={setInsecureSsl} trackColor={{ true: colors.destructive }} />
@@ -151,6 +177,7 @@ export default function CloneScreen() {
           {insecureSsl ? <Text style={{ color: colors.destructive, fontSize: 11, marginTop: 4, lineHeight: 15 }}>{t("n.ssl.warning")}</Text> : null}
         </View>
 
+        <View style={{ display: isSshUrl(url) ? "none" : "flex" }}>
         <Text style={{ color: colors.mutedForeground, fontSize: 11, fontFamily: "Inter_600SemiBold", letterSpacing: 0.6, marginBottom: 8 }}>
           {t("g.auth.title")}
         </Text>
@@ -166,6 +193,7 @@ export default function CloneScreen() {
             if (p.password !== undefined) setPassword(p.password);
           }}
         />
+        </View>
 
         <Btn label={t("g.clone.submit")} icon="download-cloud" variant="primary" onPress={submit} loading={busy} style={{ marginTop: 8 }} />
         <ProgressLine text={progressText(progress, t)} />

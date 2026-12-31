@@ -135,12 +135,18 @@ export function DiffApprovalModal({
   diff,
   onAccept,
   onReject,
+  acceptLabel,
+  rejectLabel,
+  icon = "zap",
 }: {
   visible: boolean;
   title: string;
   diff: DiffResult | null;
   onAccept: () => void;
   onReject: () => void;
+  acceptLabel?: string;
+  rejectLabel?: string;
+  icon?: React.ComponentProps<typeof Feather>["name"];
 }) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
@@ -150,7 +156,7 @@ export function DiffApprovalModal({
       <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top + 8 }}>
         <AppBackground />
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, paddingBottom: 10, borderBottomWidth: 1, borderColor: colors.border }}>
-          <Feather name="zap" size={18} color={colors.ai} />
+          <Feather name={icon} size={18} color={colors.ai} />
           <View style={{ flex: 1 }}>
             <Text style={{ color: colors.foreground, fontSize: 15, fontFamily: "Inter_700Bold" }} numberOfLines={1}>
               {title}
@@ -166,8 +172,8 @@ export function DiffApprovalModal({
           {diff && diff.rows.length ? <DiffBlock diff={diff} max={2000} /> : <Text style={{ color: colors.mutedForeground, padding: 20 }}>{t("g.diff.same")}</Text>}
         </ScrollView>
         <View style={{ flexDirection: "row", gap: 8, padding: 12, paddingBottom: insets.bottom + 12, borderTopWidth: 1, borderColor: colors.border }}>
-          <Btn label={t("ai.reject")} icon="x" onPress={onReject} style={{ flex: 1 }} />
-          <Btn label={t("ai.accept")} icon="check" variant="primary" onPress={onAccept} style={{ flex: 1 }} />
+          <Btn label={rejectLabel ?? t("ai.reject")} icon="x" onPress={onReject} style={{ flex: 1 }} />
+          <Btn label={acceptLabel ?? t("ai.accept")} icon="check" variant="primary" onPress={onAccept} style={{ flex: 1 }} />
         </View>
       </View>
     </Modal>

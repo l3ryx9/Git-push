@@ -169,6 +169,8 @@ export default function SettingsScreen() {
           <View style={s.card}>
             <Row icon="zap" label={t("n.advanced.title")} onPress={() => router.push("/native-sync" as any)} />
             <View style={s.divider} />
+            <Row icon="key" label={t("g.ssh.title")} onPress={() => router.push("/ssh" as any)} />
+            <View style={s.divider} />
             <Row icon="info" label={t("settings.version")} value="1.0.0" />
             <View style={s.divider} />
             <Row

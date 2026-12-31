@@ -8,6 +8,7 @@
  * dans les fichiers d'une PR) sont traitées ci-dessous.
  */
 
+import { webUrlOf } from "./git/sshPure";
 import { isCleartextPublic } from "@/utils/git/safetyPure";
 import { getGitHubToken } from "@/utils/secrets";
 import { accessToken, findAccountForUrl, getAccount, hostOfUrl, type Account } from "./accounts";
@@ -89,7 +90,9 @@ function forgeError(status: number, message: string) {
 
 /** Déduit la forge à partir de l'URL d'un dépôt (github.com, ou compte GitLab / Gitea connu). */
 export async function forgeFromUrl(url: string, accountId?: string): Promise<ForgeRef | null> {
-  const m = /^https?:\/\/(?:[^@/]+@)?[^/]+\/(.+?)(?:\.git)?\/?$/i.exec(url.trim());
+  // Dépôt cloné en SSH : l'API de la forge est la même qu'en HTTPS.
+  url = webUrlOf(url.trim());
+  const m = /^https?:\/\/(?:[^@/]+@)?[^/]+\/(.+?)(?:\.git)?\/?$/i.exec(url);
   if (!m) return null;
   const project = m[1];
   if (hostOfUrl(url) === "github.com") return { provider: "github", project };
