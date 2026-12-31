@@ -20,7 +20,7 @@ export default function AiTab() {
   const insets = useSafeAreaInsets();
   const { t } = useI18n();
   const { containers, ready } = useRepos();
-  const params = useLocalSearchParams<{ repo?: string; prompt?: string }>();
+  const params = useLocalSearchParams<{ repo?: string; prompt?: string; n?: string }>();
   const [repoId, setRepoId] = useState<string | undefined>();
   const [picker, setPicker] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -65,6 +65,7 @@ export default function AiTab() {
         id={valid}
         embedded
         prompt={params.repo === valid ? params.prompt : undefined}
+        promptKey={params.n}
         onPickRepo={() => setPicker(true)}
       />
       <PickerModal

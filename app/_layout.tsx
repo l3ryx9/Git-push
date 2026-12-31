@@ -22,12 +22,14 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { ActionSheetHost } from "@/components/ActionSheet";
 import { TypedConfirmHost } from "@/components/TypedConfirm";
 import { ToastHost } from "@/components/Toast";
-import colors from "@/constants/colors";
+import { StatusBar } from "expo-status-bar";
+import { useColors, useScheme } from "@/hooks/useColors";
 import { GitHubProvider } from "@/context/GitHubContext";
 import { LanguageProvider } from "@/context/LanguageContext";
 import { ReposProvider } from "@/context/ReposContext";
 import { installGlobalErrorLogging } from "@/utils/errorLog";
 import { runSecretsMigration } from "@/utils/secretsMigration";
+import { loadThemePreference } from "@/utils/theme";
 
 SplashScreen.preventAutoHideAsync();
 installGlobalErrorLogging();
@@ -38,12 +40,16 @@ const queryClient = new QueryClient({
 });
 
 function RootLayoutNav() {
+  const colors = useColors();
+  const scheme = useScheme();
   return (
+    <>
+      <StatusBar style={scheme === "light" ? "dark" : "light"} />
     // contentStyle : même ton que le fond stylisé, pour éviter tout flash clair entre deux écrans.
     <Stack
       screenOptions={{
         headerShown: false,
-        contentStyle: { backgroundColor: colors.dark.background },
+        contentStyle: { backgroundColor: colors.background },
         // Glissement façon iOS sur les deux plateformes, avec retour par geste.
         animation: "ios_from_right",
         gestureEnabled: true,
@@ -57,6 +63,7 @@ function RootLayoutNav() {
       <Stack.Screen name="new-repo" options={{ headerShown: false, animation: "fade_from_bottom" }} />
       <Stack.Screen name="sync" options={{ headerShown: false, animation: "fade_from_bottom" }} />
     </Stack>
+    </>
   );
 }
 
@@ -73,13 +80,20 @@ export default function RootLayout() {
     void runSecretsMigration();
   }, []);
 
+  // Le thème choisi est lu avant le premier affichage, pour éviter un flash sombre → clair.
+  const [themeReady, setThemeReady] = React.useState(false);
   useEffect(() => {
-    if (fontsLoaded || fontError) {
+    void loadThemePreference().finally(() => setThemeReady(true));
+  }, []);
+
+  const ready = (fontsLoaded || !!fontError) && themeReady;
+  useEffect(() => {
+    if (ready) {
       SplashScreen.hideAsync();
     }
-  }, [fontsLoaded, fontError]);
+  }, [ready]);
 
-  if (!fontsLoaded && !fontError) return null;
+  if (!ready) return null;
 
   return (
     <SafeAreaProvider>

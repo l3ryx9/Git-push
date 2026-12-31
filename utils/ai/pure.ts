@@ -233,6 +233,46 @@ export function unmaskSecrets(text: string, vault: Map<string, string>): { text:
   return { text: out, missing };
 }
 
+export type SecretHit = { kind: string; line: number; id: string };
+
+/** Valeurs d'exemple (« your_api_key », « xxxxxxxx »…) : pas de fausse alerte. */
+function looksLikePlaceholder(secret: string): boolean {
+  if (secret.startsWith("-----BEGIN")) return false;
+  const body = secret.replace(/^(gh[pousr]_|github_pat_|glpat-|sk-ant-|sk-(?:proj-|svcacct-|admin-)?|AIza|AKIA|xox[abprs]-)/, "");
+  return /^(.)\1*$/.test(body) || /(your|example|placeholder|change[-_]?me|replace|dummy|sample|insert[-_]|xxxx|123456789)/i.test(body);
+}
+
+/**
+ * Secrets repérés dans un texte, pour avertir avant un commit ou un envoi.
+ * La valeur n'est JAMAIS renvoyée : seulement le type, la ligne et une empreinte.
+ */
+export function findSecrets(text: string): SecretHit[] {
+  if (!text) return [];
+  const found: { secret: string; kind: string }[] = [];
+  replaceSecrets(text, (secret, kind) => {
+    if (!looksLikePlaceholder(secret)) found.push({ secret, kind });
+    return "";
+  });
+  const seen = new Set<string>();
+  const out: SecretHit[] = [];
+  for (const f of found) {
+    const id = shortHash(f.secret);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const at = text.indexOf(f.secret);
+    out.push({ kind: f.kind, line: at < 0 ? 0 : text.slice(0, at).split("\n").length, id });
+  }
+  return out.sort((a, b) => a.line - b.line);
+}
+
+/**
+ * Secrets quasi certains : ils justifient d'écarter un fichier d'un commit AUTOMATIQUE.
+ * Les clés Google (google-services.json), mots de passe de config, etc. ne font qu'avertir.
+ */
+export function isBlockingSecret(kind: string): boolean {
+  return ["PRIVATE_KEY", "GITHUB", "GITLAB", "ANTHROPIC", "OPENAI", "AWS", "SLACK"].includes(kind);
+}
+
 /** Fichiers qui ne doivent jamais être lus par l'IA (clés, mots de passe, environnements). */
 export function isSensitivePath(path: string): boolean {
   const name = (path.split("/").pop() ?? "").toLowerCase();

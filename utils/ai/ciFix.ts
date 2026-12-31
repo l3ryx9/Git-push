@@ -110,10 +110,13 @@ export async function autoFixBuild(o: {
       const st = await engine.getStatus(ctx.dir);
       if (st.length) {
         const prevOid = await engine.resolveOrNull(ctx.dir, "HEAD");
-        await engine.stagePaths(ctx.dir, autoStagePaths(st).stage); // fichiers sensibles non suivis exclus (AUDIT-006)
-        await engine.commitStaged(await ctx.gitCtx(), attempt === 1 ? "chore(ci): préparation du build" : `fix(ci): correction automatique du build (essai ${attempt})`);
-        const branch = await engine.currentBranch(ctx.dir);
-        if (branch) ctx.undo?.push({ kind: "commit", dir: ctx.dir, branch, prevOid });
+        // Fichiers sensibles non suivis (AUDIT-006) et nouveaux secrets exclus.
+        await engine.stagePaths(ctx.dir, (await engine.splitBySecrets(ctx.dir, autoStagePaths(st).stage)).safe);
+        if ((await engine.getStatus(ctx.dir)).some((x) => x.staged)) {
+          await engine.commitStaged(await ctx.gitCtx(), attempt === 1 ? "chore(ci): préparation du build" : `fix(ci): correction automatique du build (essai ${attempt})`);
+          const branch = await engine.currentBranch(ctx.dir);
+          if (branch) ctx.undo?.push({ kind: "commit", dir: ctx.dir, branch, prevOid });
+        }
       }
       const sum = await syncContainer(ctx.containerId, "manual");
       if (sum.pulled === "conflict") return stop(false, attempt, "ci.conflict");

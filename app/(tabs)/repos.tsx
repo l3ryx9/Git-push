@@ -2,7 +2,7 @@ import { Feather, Octicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { router } from "expo-router";
 import React, { useState } from "react";
-import { ActivityIndicator, FlatList, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, FlatList, Platform, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppBackground } from "@/components/AppBackground";
@@ -19,15 +19,18 @@ import { showTypedConfirm } from "@/utils/safeConfirm";
 import { hostOf, type Container } from "@/utils/git/store";
 import { syncState } from "@/utils/homePure";
 import { showToast } from "@/utils/toast";
-import { C, withAlpha } from "@/constants/colors";
+import { unsavedWarning } from "@/utils/removeWarning";
+import { withAlpha } from "@/constants/colors";
 
 export default function ReposScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const { t } = useI18n();
-  const { containers, ready, busy, sync, remove } = useRepos();
+  const { containers, ready, busy, sync, remove, read } = useRepos();
   const toggleFavorite = useToggleFavorite();
   const s = makeStyles(colors);
+  // Tablettes et grands écrans : deux colonnes.
+  const columns = useWindowDimensions().width >= 700 ? 2 : 1;
   const [syncingAll, setSyncingAll] = useState(false);
   const [query, setQuery] = useState("");
   const filteredContainers = containers.filter((c) => `${c.name} ${c.url ?? ""} ${c.branch ?? ""}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
@@ -81,10 +84,11 @@ export default function ReposScreen() {
     }
   }
 
-  function confirmRemove(c: Container) {
+  async function confirmRemove(c: Container) {
+    const risk = await unsavedWarning(read, c.id, t);
     const armed = showTypedConfirm({
       title: t("g.repos.removeTitle"),
-      message: `${t("g.repos.removeBody", { name: c.name })}\n\n${t("safe.localBody", { name: c.name })}`,
+      message: `${risk}${t("g.repos.removeBody", { name: c.name })}\n\n${t("safe.localBody", { name: c.name })}`,
       phrase: c.name,
       confirmText: t("g.common.delete"),
       cancelText: t("msg.cancel"),
@@ -146,6 +150,9 @@ export default function ReposScreen() {
           windowSize={7}
           maxToRenderPerBatch={10}
           data={filteredContainers}
+          key={`cols-${columns}`}
+          numColumns={columns}
+          columnWrapperStyle={columns > 1 ? { gap: 10 } : undefined}
           keyExtractor={(c) => c.id}
           contentContainerStyle={{ padding: 12, paddingBottom: insets.bottom + TAB_BAR_SPACE + 20, gap: 10 }}
           ListHeaderComponent={
@@ -195,6 +202,7 @@ export default function ReposScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={`${c.name}, ${op ? t(`g.op.${op}`) : syncSummaryText(c, t)}`}
                 contentStyle={s.card}
+                style={columns > 1 ? { flex: 1, maxWidth: "50%" } : undefined}
               >
                 <View style={s.cardTop}>
                   <View style={s.iconBox}>
@@ -214,7 +222,7 @@ export default function ReposScreen() {
 
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 6 }}>
                   <View style={[s.dot, { backgroundColor: op ? colors.accent : stateColor(st, colors) }]} />
-                  {c.pendingRetry ? <Feather name="wifi-off" size={11} color={C.warning} /> : null}
+                  {c.pendingRetry ? <Feather name="wifi-off" size={11} color={colors.warning} /> : null}
                   {c.merge ? <Feather name="alert-triangle" size={11} color={colors.destructive} /> : null}
                   <Text style={[s.meta, { flex: 1, color: failed ? colors.destructive : colors.mutedForeground }]} numberOfLines={1}>
                     {op ? t(`g.op.${op}`) : syncSummaryText(c, t)}
@@ -237,7 +245,7 @@ export default function ReposScreen() {
                     <Text style={s.syncBtnText}>{t("g.op.sync")}</Text>
                   </Pressable>
                   <Pressable
-                    onPress={() => confirmRemove(c)}
+                    onPress={() => void confirmRemove(c)}
                     accessibilityRole="button"
                     accessibilityLabel={`${t("g.common.delete")} ${c.name}`}
                     style={({ pressed }) => [s.deleteBtn, pressed && { backgroundColor: colors.destructiveBg }]}

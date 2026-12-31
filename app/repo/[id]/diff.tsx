@@ -11,7 +11,6 @@ import { useColors } from "@/hooks/useColors";
 import { isBinary, unifiedDiff, type DiffResult } from "@/utils/git/diff";
 import * as engine from "@/utils/git/engine";
 import { decodeUtf8 } from "@/utils/git/fs";
-import { C } from "@/constants/colors";
 
 /** Diff d'un fichier entre deux révisions : oid de commit, « HEAD », « WORKDIR » ou vide (= absent). */
 export default function DiffScreen() {
@@ -71,14 +70,14 @@ export default function DiffScreen() {
             contentContainerStyle={{ paddingBottom: insets.bottom + 30 }}
             renderItem={({ item }) =>
               item.kind === "hunk" ? (
-                <Text style={{ color: C.info, backgroundColor: "#0d1d33", fontFamily: MONO, fontSize: 12, paddingVertical: 4, paddingHorizontal: 8 }}>
+                <Text style={{ color: colors.info, backgroundColor: colors.diffHunkBg, fontFamily: MONO, fontSize: 12, paddingVertical: 4, paddingHorizontal: 8 }}>
                   {item.text}
                 </Text>
               ) : (
                 <View
                   style={{
                     flexDirection: "row",
-                    backgroundColor: item.t === 1 ? "#0f2a17" : item.t === -1 ? "#2d1215" : "transparent",
+                    backgroundColor: item.t === 1 ? colors.diffAddBg : item.t === -1 ? colors.diffDelBg : "transparent",
                   }}
                 >
                   <Text style={{ width: 40, textAlign: "right", color: colors.mutedForeground, fontFamily: MONO, fontSize: 11, lineHeight: 18 }}>
@@ -89,7 +88,7 @@ export default function DiffScreen() {
                   </Text>
                   <Text
                     style={{
-                      color: item.t === 1 ? C.diffAdd : item.t === -1 ? C.diffDel : colors.foreground,
+                      color: item.t === 1 ? colors.diffAdd : item.t === -1 ? colors.diffDel : colors.foreground,
                       fontFamily: MONO,
                       fontSize: 12,
                       lineHeight: 18,

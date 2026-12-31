@@ -69,6 +69,74 @@ const colors = {
     violet: "#a78bfa",
     amber: "#f0b94a",
     blue: "#6cb6ff",
+
+    // Diffs et code.
+    diffAddBg: "#0f2a17",
+    diffDelBg: "#2d1215",
+    diffHunkBg: "#0d1d33",
+    codeBg: "#0b0b0b",
+    codeComment: "#6a737d",
+    codeString: "#9ecbff",
+    codeNumber: "#f8c555",
+    codeKeyword: "#ff7b72",
+
+    /** Bandeau « à surveiller » (fond plein). */
+    warningSurface: "#2a2208",
+    /** Voile posé sur l'image de fond. */
+    veil: "rgba(5, 12, 10, 0.52)",
+  },
+  // Thème clair : mêmes noms, chaque texte reste à 4,5:1 minimum (voir tests/ui-design).
+  light: {
+    text: "#0f1f19",
+    tint: "#08713d",
+    background: "#f4f8f6",
+    foreground: "#0f1f19",
+    card: "rgba(255, 255, 255, 0.96)",
+    cardForeground: "#0f1f19",
+    cardSolid: "#ffffff",
+    elevated: "#ffffff",
+    tabBar: "rgba(255, 255, 255, 0.98)",
+    primary: "#007a3d",
+    primaryForeground: "#ffffff",
+    secondary: "rgba(16, 64, 44, 0.07)",
+    secondaryForeground: "#0f1f19",
+    muted: "rgba(16, 64, 44, 0.05)",
+    mutedForeground: "#4c6158",
+    accent: "#08713d",
+    accentForeground: "#ffffff",
+    destructive: "#c22730",
+    destructiveForeground: "#ffffff",
+    destructiveBg: "rgba(194, 39, 48, 0.10)",
+    destructiveSolid: "#c8323b",
+    border: "rgba(16, 64, 44, 0.16)",
+    borderStrong: "rgba(8, 113, 61, 0.40)",
+    input: "rgba(16, 64, 44, 0.07)",
+    green: "#08713d",
+    greenDim: "#0a6637",
+    greenBg: "rgba(8, 113, 61, 0.10)",
+    success: "#176b2f",
+    warning: "#855500",
+    warningBg: "rgba(133, 85, 0, 0.10)",
+    info: "#0b5cb8",
+    ai: "#5b43d6",
+    aiBg: "rgba(91, 67, 214, 0.10)",
+    aiForeground: "#ffffff",
+    diffAdd: "#176b2f",
+    diffDel: "#b4232c",
+    cyan: "#0a6b7d",
+    violet: "#6641cc",
+    amber: "#855500",
+    blue: "#0b5cb8",
+    diffAddBg: "#e6f6ea",
+    diffDelBg: "#fdecee",
+    diffHunkBg: "#e6f0fc",
+    codeBg: "#f6f8fa",
+    codeComment: "#57606a",
+    codeString: "#0a3069",
+    codeNumber: "#8a4600",
+    codeKeyword: "#a40e26",
+    warningSurface: "#fdf3da",
+    veil: "rgba(244, 248, 246, 0.93)",
   },
   // Alignés sur constants/theme.ts (radius.lg / radius.sm+2 / radius.xl).
   radius: 18,
@@ -85,5 +153,5 @@ export function withAlpha(hex: string, alpha: number): string {
 
 export default colors;
 
-/** Jetons de couleur accessibles partout (y compris hors composant). */
+/** Palette sombre fixe (panneaux toujours sombres). Ailleurs, utiliser `useColors()`. */
 export const C = colors.dark;

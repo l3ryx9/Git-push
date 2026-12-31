@@ -11,6 +11,7 @@ import { useI18n } from "@/context/LanguageContext";
 import { useColors } from "@/hooks/useColors";
 import { showAlert } from "@/utils/dialogs";
 import { getClientIdFor, normBase, saveAccount, setClientIdFor, type ForgeKind } from "@/utils/accounts";
+import { isCleartextPublic } from "@/utils/git/safetyPure";
 import { newId } from "@/utils/git/store";
 import { fetchForgeUser, pkceLogin } from "@/utils/oauth";
 
@@ -40,6 +41,10 @@ export default function AccountAddScreen() {
 
   async function submit() {
     const b = normBase(base);
+    if (isCleartextPublic(b)) {
+      showAlert(t("f.accounts.add"), t("f.add.insecure"));
+      return;
+    }
     setBusy(true);
     try {
       let tok = token.trim();

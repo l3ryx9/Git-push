@@ -1,15 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AccessibilityInfo, Animated, Pressable, ScrollView, Text, View } from "react-native";
 
-import { useColors } from "@/hooks/useColors";
+import { useColors, type Colors } from "@/hooks/useColors";
 import { MONO, timeAgo } from "@/components/GitUi";
 import type { GraphCommit } from "@/utils/git/engine";
-import { C } from "@/constants/colors";
 
 const ROW_HEIGHT = 72;
 const LANE_WIDTH = 30;
 const NODE_SIZE = 10;
-const PALETTE = [C.cyan, C.violet, C.green, C.amber, C.blue, "#f778ba", "#79c0ff", "#d2a8ff"];
+/** Couleurs des voies, dans le thème courant. */
+const lanePalette = (c: Colors) => [c.cyan, c.violet, c.green, c.amber, c.blue, "#f778ba", "#79c0ff", "#d2a8ff"];
 
 type Props = {
   commits: GraphCommit[];
@@ -60,6 +60,7 @@ function AnimatedConnector({ x1, y1, x2, y2, color, delay, reduceMotion }: {
 function AnimatedNode({ left, top, color, merge, background, reduceMotion }: {
   left: number; top: number; color: string; merge: boolean; background: string; reduceMotion: boolean;
 }) {
+  const colors = useColors();
   const progress = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     if (reduceMotion) {
@@ -85,9 +86,9 @@ function AnimatedNode({ left, top, color, merge, background, reduceMotion }: {
         width: NODE_SIZE,
         height: NODE_SIZE,
         borderRadius: NODE_SIZE / 2,
-        backgroundColor: merge ? C.violet : background,
+        backgroundColor: merge ? colors.violet : background,
         borderWidth: merge ? 3 : 2,
-        borderColor: merge ? C.violet : color,
+        borderColor: merge ? colors.violet : color,
         shadowColor: color,
         shadowOpacity: 0.75,
         shadowRadius: 6,
@@ -110,6 +111,7 @@ export function GitCommitGraph({ commits, onCommitPress, t }: Props) {
       .catch(() => undefined);
     return () => { active = false; };
   }, []);
+  const PALETTE = lanePalette(colors);
   const graph = useMemo(() => {
     const indexByOid = new Map(commits.map((commit, index) => [commit.oid, index]));
     const maxLane = commits.reduce((max, commit) => Math.max(max, commit.lane, ...commit.parentLanes), 0);
@@ -131,7 +133,9 @@ export function GitCommitGraph({ commits, onCommitPress, t }: Props) {
       });
     });
     return { connectors, width: (maxLane + 1) * LANE_WIDTH + 4 };
-  }, [commits]);
+    // PALETTE dépend du thème.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [commits, colors]);
 
   if (!commits.length) return null;
   const height = commits.length * ROW_HEIGHT;
@@ -178,7 +182,7 @@ export function GitCommitGraph({ commits, onCommitPress, t }: Props) {
                   <Text numberOfLines={1} style={{ color: colors.foreground, fontSize: 12, fontFamily: "Inter_600SemiBold", flexShrink: 1 }}>
                     {commit.message || t("g.graph.noMessage")}
                   </Text>
-                  {commit.merge ? <Text style={{ color: C.violet, fontSize: 11, fontFamily: "Inter_700Bold" }}>{t("g.graph.mergeTag")}</Text> : null}
+                  {commit.merge ? <Text style={{ color: colors.violet, fontSize: 11, fontFamily: "Inter_700Bold" }}>{t("g.graph.mergeTag")}</Text> : null}
                 </View>
                 <Text style={{ color: colors.mutedForeground, fontSize: 11, marginTop: 4 }} numberOfLines={1}>
                   {commit.author} · {timeAgo(commit.timestamp * 1000, t)}

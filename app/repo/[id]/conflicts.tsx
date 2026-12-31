@@ -12,6 +12,7 @@ import { useRepos } from "@/context/ReposContext";
 import { useColors } from "@/hooks/useColors";
 import { showAlert, showConfirm } from "@/utils/dialogs";
 import * as engine from "@/utils/git/engine";
+import { updateContainer } from "@/utils/git/store";
 
 export default function ConflictsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -22,6 +23,7 @@ export default function ConflictsScreen() {
   const c = repos.get(id);
   const merge = c?.merge ?? null;
   const [working, setWorking] = useState<string | null>(null);
+  const [finishing, setFinishing] = useState(false);
 
   if (!c || !merge) {
     return (
@@ -39,8 +41,12 @@ export default function ConflictsScreen() {
     setWorking(path);
     try {
       const res = await repos.read(id, (ctx) => engine.resolveConflict(ctx.dir, m, path, choice));
+      // Repart de l'état enregistré (et non de celui du dernier affichage) : deux fichiers
+      // résolus coup sur coup ne s'effacent plus l'un l'autre.
       const apply = () =>
-        repos.update(id, { merge: { ...m, resolved: Array.from(new Set([...m.resolved, path])) } });
+        updateContainer(id, (cur) =>
+          cur.merge ? { merge: { ...cur.merge, resolved: Array.from(new Set([...cur.merge.resolved, path])) } } : {}
+        );
       if (res.markersLeft) {
         showConfirm({
           title: t("g.conflicts.markersTitle"),
@@ -61,6 +67,8 @@ export default function ConflictsScreen() {
   }
 
   async function finish() {
+    if (finishing) return;
+    setFinishing(true);
     try {
       await repos.run(id, "commit", (ctx) => engine.finishMerge(ctx, m));
       await repos.update(id, { merge: null });
@@ -68,6 +76,8 @@ export default function ConflictsScreen() {
       showAlert(t("g.conflicts.title"), t("g.conflicts.done"), [{ text: "OK", onPress: () => router.back() }]);
     } catch (e) {
       showAlert(t("g.conflicts.title"), describeError(e, t));
+    } finally {
+      setFinishing(false);
     }
   }
 
@@ -116,9 +126,9 @@ export default function ConflictsScreen() {
                 </Pressable>
                 {!done ? (
                   <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>
-                    <Btn small label={t("g.conflicts.ours")} onPress={() => resolve(p, "ours")} loading={working === p} />
-                    <Btn small label={t("g.conflicts.theirs")} onPress={() => resolve(p, "theirs")} disabled={working === p} />
-                    <Btn small label={t("g.conflicts.markResolved")} icon="check" onPress={() => resolve(p, "worktree")} disabled={working === p} />
+                    <Btn small label={t("g.conflicts.ours")} onPress={() => resolve(p, "ours")} loading={working === p} disabled={working !== null} />
+                    <Btn small label={t("g.conflicts.theirs")} onPress={() => resolve(p, "theirs")} disabled={working !== null} />
+                    <Btn small label={t("g.conflicts.markResolved")} icon="check" onPress={() => resolve(p, "worktree")} disabled={working !== null} />
                   </View>
                 ) : null}
               </View>
@@ -130,7 +140,7 @@ export default function ConflictsScreen() {
           label={remaining.length ? t("g.conflicts.remaining", { n: remaining.length }) : t("g.conflicts.finish")}
           icon="git-merge"
           variant="primary"
-          disabled={remaining.length > 0}
+          disabled={remaining.length > 0 || finishing || working !== null}
           onPress={finish}
           style={{ marginTop: 16 }}
         />

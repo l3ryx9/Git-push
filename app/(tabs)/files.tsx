@@ -27,7 +27,7 @@ import { useColors } from "@/hooks/useColors";
 import { createBatchPusher, SPLIT_ABOVE_B64, type BatchSummary } from "@/utils/batchPush";
 import { showAlert } from "@/utils/dialogs";
 import { showTypedConfirm } from "@/utils/safeConfirm";
-import { C, withAlpha } from "@/constants/colors";
+import { withAlpha } from "@/constants/colors";
 
 interface SelectedFile {
   name: string;
@@ -96,7 +96,7 @@ export default function FilesScreen() {
   if (loading) return (
     <View style={{ flex: 1, backgroundColor: colors.background, alignItems: "center", justifyContent: "center" }}>
       <AppBackground />
-      <ActivityIndicator color={C.accent} size="large" />
+      <ActivityIndicator color={colors.accent} size="large" />
     </View>
   );
 

@@ -19,7 +19,6 @@ import { aiReady } from "@/utils/ai/settings";
 import { dropSession, ensureSessionsLoaded, saveSession, sessions, sessionsReady, upsertSession, type UiItem } from "@/utils/ai/sessions";
 import { showConfirm } from "@/utils/dialogs";
 import { ctxFor, repoDir } from "@/utils/git/store";
-import { C } from "@/constants/colors";
 
 let seq = 0;
 const k = () => `i${Date.now()}-${seq++}`;
@@ -54,7 +53,7 @@ const TAB_BAR = TAB_BAR_SPACE;
  * Discussion / agent IA sur un dépôt local. Utilisé par l'onglet « Agent IA »
  * (embedded) : les sessions sont conservées par dépôt.
  */
-type ChatProps = { id: string; prompt?: string; embedded?: boolean; onPickRepo?: () => void };
+type ChatProps = { id: string; prompt?: string; promptKey?: string; embedded?: boolean; onPickRepo?: () => void };
 
 export function AgentChat(props: ChatProps) {
   const colors = useColors();
@@ -67,7 +66,7 @@ export function AgentChat(props: ChatProps) {
   return <AgentChatInner {...props} />;
 }
 
-function AgentChatInner({ id, prompt, embedded, onPickRepo }: ChatProps) {
+function AgentChatInner({ id, prompt, promptKey, embedded, onPickRepo }: ChatProps) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const { t, lang } = useI18n() as ReturnType<typeof useI18n> & { lang: string };
@@ -86,6 +85,11 @@ function AgentChatInner({ id, prompt, embedded, onPickRepo }: ChatProps) {
   const [waitSec, setWaitSec] = useState(0);
   const [undoCount, setUndoCount] = useState(initial.undo.length);
   const [kbOpen, setKbOpen] = useState(false);
+  // Demande envoyée depuis un autre écran (expliquer une erreur, relire les changements) :
+  // elle remplit le champ de saisie, l'utilisateur garde la main sur l'envoi.
+  useEffect(() => {
+    if (prompt) setInput(prompt);
+  }, [prompt, promptKey]);
   useEffect(() => {
     const show = Keyboard.addListener(Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow", () => setKbOpen(true));
     const hide = Keyboard.addListener(Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide", () => setKbOpen(false));
@@ -365,10 +369,10 @@ function AgentChatInner({ id, prompt, embedded, onPickRepo }: ChatProps) {
       return <Text style={{ color: colors.destructive, fontSize: 13, marginVertical: 6 }}>{item.text}</Text>;
     }
     if (item.kind === "tool") {
-      const color = item.status === "error" || item.status === "refused" ? colors.destructive : item.status === "running" ? C.warning : colors.mutedForeground;
+      const color = item.status === "error" || item.status === "refused" ? colors.destructive : item.status === "running" ? colors.warning : colors.mutedForeground;
       return (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 7, paddingVertical: 3 }}>
-          {item.status === "running" ? <ActivityIndicator size="small" color={C.warning} /> : <Feather name={TOOL_ICON[item.call.name] ?? "tool"} size={13} color={color} />}
+          {item.status === "running" ? <ActivityIndicator size="small" color={colors.warning} /> : <Feather name={TOOL_ICON[item.call.name] ?? "tool"} size={13} color={color} />}
           <Text style={{ flex: 1, color, fontFamily: MONO, fontSize: 11 }} numberOfLines={1}>
             {t(`ai.tool.${item.call.name}`)} {argLabel(item.call)}
             {item.status === "refused" ? ` — ${t("ai.refused")}` : item.status === "error" ? ` — ${item.output?.replace(/^ERREUR : /, "")}` : ""}
@@ -379,15 +383,15 @@ function AgentChatInner({ id, prompt, embedded, onPickRepo }: ChatProps) {
     // Validation d'une action
     const p = item.preview;
     return (
-      <View style={{ borderWidth: 1, borderColor: item.answer === undefined ? C.ai : colors.border, borderRadius: colors.radius, marginVertical: 8, overflow: "hidden", backgroundColor: colors.card }}>
+      <View style={{ borderWidth: 1, borderColor: item.answer === undefined ? colors.ai : colors.border, borderRadius: colors.radius, marginVertical: 8, overflow: "hidden", backgroundColor: colors.card }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, padding: 11 }}>
-          <Feather name={TOOL_ICON[item.call.name] ?? "tool"} size={15} color={C.ai} />
+          <Feather name={TOOL_ICON[item.call.name] ?? "tool"} size={15} color={colors.ai} />
           <Text style={{ flex: 1, color: colors.foreground, fontSize: 13, fontFamily: "Inter_600SemiBold" }} numberOfLines={2}>
             {t(`ai.action.${p.title}`)} {p.path ? <Text style={{ fontFamily: MONO, fontSize: 12 }}>{p.path}</Text> : null}
           </Text>
           {p.diff ? (
             <Text style={{ fontFamily: MONO, fontSize: 11 }}>
-              <Text style={{ color: C.diffAdd }}>+{p.diff.adds}</Text> <Text style={{ color: C.diffDel }}>−{p.diff.dels}</Text>
+              <Text style={{ color: colors.diffAdd }}>+{p.diff.adds}</Text> <Text style={{ color: colors.diffDel }}>−{p.diff.dels}</Text>
             </Text>
           ) : null}
         </View>
@@ -399,7 +403,7 @@ function AgentChatInner({ id, prompt, embedded, onPickRepo }: ChatProps) {
                 {f.path}
               </Text>
               <Text style={{ fontFamily: MONO, fontSize: 11 }}>
-                <Text style={{ color: C.diffAdd }}>+{f.diff.adds}</Text> <Text style={{ color: C.diffDel }}>−{f.diff.dels}</Text>
+                <Text style={{ color: colors.diffAdd }}>+{f.diff.adds}</Text> <Text style={{ color: colors.diffDel }}>−{f.diff.dels}</Text>
               </Text>
             </View>
             {item.answer === undefined ? <DiffBlock diff={f.diff} max={40} /> : null}
@@ -465,9 +469,9 @@ function AgentChatInner({ id, prompt, embedded, onPickRepo }: ChatProps) {
       {activeId !== id ? (
         <Pressable accessibilityRole="button"
           onPress={() => router.push({ pathname: "/repo/[id]", params: { id: activeId } } as any)}
-          style={{ flexDirection: "row", alignItems: "center", gap: 8, marginHorizontal: 12, marginTop: 8, padding: 9, borderRadius: 10, borderWidth: 1, borderColor: C.ai }}
+          style={{ flexDirection: "row", alignItems: "center", gap: 8, marginHorizontal: 12, marginTop: 8, padding: 9, borderRadius: 10, borderWidth: 1, borderColor: colors.ai }}
         >
-          <Feather name="plus-square" size={14} color={C.ai} />
+          <Feather name="plus-square" size={14} color={colors.ai} />
           <Text style={{ flex: 1, color: colors.foreground, fontSize: 12 }} numberOfLines={1}>
             {t("ai.activeRepo", { name: container.name })}
           </Text>
@@ -486,7 +490,9 @@ function AgentChatInner({ id, prompt, embedded, onPickRepo }: ChatProps) {
         ListEmptyComponent={
           <View style={{ paddingTop: 30, gap: 10 }}>
             <Text style={{ color: colors.mutedForeground, fontSize: 13, lineHeight: 19 }}>{t(mode === "agent" ? "ai.introAgent" : "ai.introChat")}</Text>
-            {(mode === "agent" ? ["ai.ex.agent1", "ai.ex.agent4", "ai.ex.agent2", "ai.ex.agent3"] : ["ai.ex.chat1", "ai.ex.chat2", "ai.ex.chat3"]).map((key) => (
+            {(mode === "agent"
+              ? ["ai.prompt.review", "ai.prompt.security", "ai.ex.agent1", "ai.prompt.readme", "ai.ex.agent4", "ai.ex.agent2", "ai.ex.agent3"]
+              : ["ai.ex.chat1", "ai.prompt.architecture", "ai.ex.chat2", "ai.ex.chat3"]).map((key) => (
               <Pressable accessibilityRole="button" key={key} onPress={() => setInput(t(key))} style={{ borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 10 }}>
                 <Text style={{ color: colors.foreground, fontSize: 13 }}>{t(key)}</Text>
               </Pressable>
@@ -495,7 +501,7 @@ function AgentChatInner({ id, prompt, embedded, onPickRepo }: ChatProps) {
         }
       />
       {waitSec > 0 ? (
-        <Text style={{ color: C.warning, fontSize: 12, paddingHorizontal: 14, paddingBottom: 6 }}>{t("ai.waiting", { n: waitSec })}</Text>
+        <Text style={{ color: colors.warning, fontSize: 12, paddingHorizontal: 14, paddingBottom: 6 }}>{t("ai.waiting", { n: waitSec })}</Text>
       ) : null}
       <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8, padding: 10, paddingBottom: embedded && !kbOpen ? insets.bottom + TAB_BAR + 4 : insets.bottom + 10, borderTopWidth: 1, borderColor: colors.border }}>
         <TextInput
@@ -520,9 +526,9 @@ function AgentChatInner({ id, prompt, embedded, onPickRepo }: ChatProps) {
         <Pressable accessibilityRole="button"
           accessibilityLabel={t(running ? "a11y.stop" : "a11y.send")}
           onPress={running ? stop : send}
-          style={{ width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", backgroundColor: running ? colors.destructiveSolid : C.ai }}
+          style={{ width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", backgroundColor: running ? colors.destructiveSolid : colors.ai }}
         >
-          <Feather name={running ? "square" : "arrow-up"} size={20} color={running ? "#ffffff" : C.aiForeground} />
+          <Feather name={running ? "square" : "arrow-up"} size={20} color={running ? "#ffffff" : colors.aiForeground} />
         </Pressable>
       </View>
     </KeyboardAvoidingView>

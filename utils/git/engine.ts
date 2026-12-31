@@ -7,12 +7,13 @@
 import { Buffer } from "buffer";
 import * as git from "isomorphic-git";
 
-import { createDirMemo } from "@/utils/ai/pure";
+import { createDirMemo, findSecrets, isBlockingSecret } from "@/utils/ai/pure";
 import { hasConflictMarkers, isBinary, merge3 } from "./diff";
-import { decodeUtf8, encodeUtf8, fs, onRepoWrite, pathExists, readBytes, removePath, writeBytesDeep } from "./fs";
+import { decodeUtf8, encodeUtf8, fs, onRepoWrite, pathExists, pathInfo, readBytes, removePath, writeBytesDeep } from "./fs";
 import { http, httpInsecure } from "./http";
 import { buildGitGraph, type GitGraphData } from "./graphPure";
-import { autoStagePaths, stripForeignAuth, untrackedAtRisk, untrackedFromMatrix } from "./securityPure";
+import { autoStagePaths, isSensitiveFile, stripForeignAuth, untrackedAtRisk, untrackedFromMatrix } from "./securityPure";
+import { isCappedCount, isMassDeletion, isValidRefName, lostExecutableBit, MODE_EXEC, overlapPaths } from "./safetyPure";
 export type { GraphCommit, GitGraphData } from "./graphPure";
 
 export type Author = { name: string; email: string };
@@ -313,7 +314,37 @@ async function checkoutOrRollback(dir: string, branch: string, previousOid: stri
   }
 }
 
+/**
+ * Rend leur mode 100755 aux fichiers exécutables dans un parent : le stockage Android ne
+ * conserve pas ce bit et `git add` les réenregistrait en 100644 (build cassé sur la CI).
+ */
+async function restoreExecutableModes(dir: string, parents: string[]) {
+  const cache = cacheFor(dir);
+  const fix = new Map<string, string>();
+  for (const ref of parents) {
+    await git.walk({
+      fs,
+      dir,
+      cache,
+      trees: [git.TREE({ ref }), git.STAGE()],
+      map: async (filepath: string, entries: any[]) => {
+        if (filepath === ".") return undefined;
+        const [T, S] = entries;
+        if (!T || !S) return null;
+        if ((await T.type()) !== "blob") return undefined;
+        if (lostExecutableBit(await T.mode(), await S.mode())) fix.set(filepath, await S.oid());
+        return undefined;
+      },
+    });
+  }
+  for (const [filepath, oid] of fix) {
+    await git.updateIndex({ fs, dir, filepath, oid, mode: MODE_EXEC, add: true, cache });
+  }
+}
+
 export async function commitStaged(ctx: GitCtx, message: string, parents?: string[]): Promise<string> {
+  const head = parents ? null : await resolveOrNull(ctx.dir, "HEAD");
+  await restoreExecutableModes(ctx.dir, parents ?? (head ? [head] : []));
   return git.commit({
     fs,
     dir: ctx.dir,
@@ -327,14 +358,14 @@ export async function commitStaged(ctx: GitCtx, message: string, parents?: strin
 
 // ─── Réseau : fetch / push ────────────────────────────────────────────────────
 
-export async function fetchRemote(ctx: GitCtx, remote = ctx.remote) {
+export async function fetchRemote(ctx: GitCtx, remote = ctx.remote, tags = false) {
   return git.fetch({
     fs,
     http: httpFor(ctx),
     dir: ctx.dir,
     remote,
     singleBranch: false,
-    tags: false,
+    tags,
     prune: true,
     cache: cacheFor(ctx.dir),
     ...remoteOpts(ctx),
@@ -593,6 +624,9 @@ export async function resolveConflict(
 
 export async function finishMerge(ctx: GitCtx, merge: MergeState): Promise<string> {
   const head = (await resolveOrNull(ctx.dir, "HEAD")) ?? merge.oursOid;
+  // Appel répété (double appui, reprise après interruption) : pas de second commit de fusion.
+  const headCommit = await git.readCommit({ fs, dir: ctx.dir, oid: head, cache: cacheFor(ctx.dir) }).catch(() => null);
+  if (headCommit?.commit.parent.includes(merge.theirOid)) return head;
   return commitStaged(ctx, merge.message, [head, merge.theirOid]);
 }
 
@@ -637,7 +671,21 @@ export async function syncRepo(
     // automatiquement (AUDIT-006) : ils sont signalés dans le résumé.
     const plan = autoStagePaths(status);
     skipped = plan.skipped;
-    await stagePaths(dir, plan.stage);
+    const head = await resolveOrNull(dir, "HEAD");
+
+    // Protection contre la perte de données : ne jamais enregistrer tout seul un dépôt vidé.
+    const deleted = status.filter((s) => s.kind === "deleted").length;
+    if (head && deleted) {
+      const tracked = (await git.listFiles({ fs, dir, ref: head, cache: cacheFor(dir) })).length;
+      if (isMassDeletion(tracked, deleted)) {
+        throw codeError("MassDeletion", `Synchronisation arrêtée : ${deleted} fichiers suivis sur ${tracked} ont disparu.`, { deleted, tracked });
+      }
+    }
+
+    // Un fichier où apparaît un nouveau jeton ou une clé privée n'est pas commité tout seul.
+    const { safe, blocked } = await splitBySecrets(dir, plan.stage);
+    skipped = [...skipped, ...blocked];
+    await stagePaths(dir, safe);
     const staged = (await getStatus(dir)).filter((s) => s.staged);
     if (staged.length) {
       await commitStaged(ctx, opts.message(staged.length, branch));
@@ -684,7 +732,7 @@ export async function aheadBehind(
   dir: string,
   branch: string,
   remote: string
-): Promise<{ ahead: number; behind: number; upstream: boolean }> {
+): Promise<AheadBehind> {
   const local = await resolveOrNull(dir, `refs/heads/${branch}`);
   const up = await resolveOrNull(dir, `refs/remotes/${remote}/${branch}`);
   if (!up) return { ahead: local ? -1 : 0, behind: 0, upstream: false };
@@ -697,7 +745,7 @@ export async function aheadBehind(
   const cache = cacheFor(dir);
   const safeLog = async (ref: string) => {
     try {
-      return await git.log({ fs, dir, ref, depth: 150, cache });
+      return await git.log({ fs, dir, ref, depth: AB_DEPTH, cache });
     } catch {
       return [];
     }
@@ -705,17 +753,23 @@ export async function aheadBehind(
   const [l, r] = await Promise.all([safeLog(local), safeLog(up)]);
   const ls = new Set(l.map((c) => c.oid));
   const rs = new Set(r.map((c) => c.oid));
-  const res = {
-    ahead: l.filter((c) => !rs.has(c.oid)).length,
-    behind: r.filter((c) => !ls.has(c.oid)).length,
+  const ahead = l.filter((c) => !rs.has(c.oid)).length;
+  const behind = r.filter((c) => !ls.has(c.oid)).length;
+  const res: AheadBehind = {
+    ahead,
+    behind,
     upstream: true,
+    aheadCapped: isCappedCount(ahead, l.length, AB_DEPTH),
+    behindCapped: isCappedCount(behind, r.length, AB_DEPTH),
   };
   if (abMemo.size > 200) abMemo.clear();
   abMemo.set(memoKey, res);
   return res;
 }
 
-const abMemo = new Map<string, { ahead: number; behind: number; upstream: boolean }>();
+export type AheadBehind = { ahead: number; behind: number; upstream: boolean; aheadCapped?: boolean; behindCapped?: boolean };
+const AB_DEPTH = 150;
+const abMemo = new Map<string, AheadBehind>();
 
 // ─── Historique / diffs ───────────────────────────────────────────────────────
 
@@ -834,4 +888,286 @@ export async function addRemote(dir: string, remote: string, url: string) {
 
 export async function deleteRemote(dir: string, remote: string) {
   await git.deleteRemote({ fs, dir, remote });
+}
+
+// ─── Détection de secrets ─────────────────────────────────────────────────────
+
+export type SecretFinding = { path: string; kind: string; line: number };
+const SCAN_MAX_BYTES = 512 * 1024;
+
+function secretsIn(bytes: Uint8Array | null) {
+  if (!bytes || bytes.length > SCAN_MAX_BYTES || isBinary(bytes)) return [];
+  return findSecrets(decodeUtf8(bytes));
+}
+
+/** Seuls les secrets APPARUS avec la nouvelle version sont signalés (pas ceux déjà dans l'historique). */
+function newSecrets(path: string, before: Uint8Array | null, after: Uint8Array | null): SecretFinding[] {
+  const known = new Set(secretsIn(before).map((h) => h.id));
+  const out: SecretFinding[] = secretsIn(after)
+    .filter((h) => !known.has(h.id))
+    .map((h) => ({ path, kind: h.kind, line: h.line }));
+  if (!before && after && isSensitiveFile(path)) out.push({ path, kind: "FILE", line: 0 });
+  return out;
+}
+
+async function secretsInWorkFile(dir: string, head: string | null, filepath: string): Promise<SecretFinding[]> {
+  const info = await pathInfo(`${dir}/${filepath}`);
+  if (!info.exists || info.isDirectory || info.size > SCAN_MAX_BYTES) return [];
+  const before = head ? await readBlobOrNull(dir, head, filepath) : null;
+  return newSecrets(filepath, before, await readBytes(`${dir}/${filepath}`));
+}
+
+/** Secrets repérés dans la copie de travail (aperçu d'un commit pas encore préparé). */
+export async function scanWorking(dir: string, paths: string[]): Promise<SecretFinding[]> {
+  const head = await resolveOrNull(dir, "HEAD");
+  const out: SecretFinding[] = [];
+  for (const path of paths) out.push(...(await secretsInWorkFile(dir, head, path)));
+  return out;
+}
+
+/** Commits automatiques : écarte les fichiers qui contiennent un nouveau jeton ou une clé privée. */
+export async function splitBySecrets(dir: string, paths: string[]): Promise<{ safe: string[]; blocked: string[] }> {
+  const head = await resolveOrNull(dir, "HEAD");
+  const safe: string[] = [];
+  const blocked: string[] = [];
+  for (const path of paths) {
+    const found = await secretsInWorkFile(dir, head, path);
+    (found.some((f) => isBlockingSecret(f.kind)) ? blocked : safe).push(path);
+  }
+  return { safe, blocked };
+}
+
+/** Contrôle des fichiers indexés, juste avant un commit manuel. */
+export async function scanStaged(dir: string, paths: string[]): Promise<SecretFinding[]> {
+  const wanted = new Set(paths);
+  const oids = new Map<string, string>();
+  await git.walk({
+    fs,
+    dir,
+    cache: cacheFor(dir),
+    trees: [git.STAGE()],
+    map: async (filepath: string, entries: any[]) => {
+      if (filepath === ".") return undefined;
+      const [S] = entries;
+      if (S && wanted.has(filepath) && (await S.type()) === "blob") oids.set(filepath, await S.oid());
+      return undefined;
+    },
+  });
+  const head = await resolveOrNull(dir, "HEAD");
+  const out: SecretFinding[] = [];
+  for (const [path, oid] of oids) {
+    const before = head ? await readBlobOrNull(dir, head, path) : null;
+    out.push(...newSecrets(path, before, await blobByOid(dir, oid)));
+  }
+  return out;
+}
+
+// ─── Aperçu avant synchronisation ─────────────────────────────────────────────
+
+export interface CommitInfo {
+  oid: string;
+  message: string;
+  author: string;
+  time: number;
+}
+
+export interface SyncPreview {
+  branch: string;
+  upstream: boolean;
+  ahead: CommitInfo[];
+  behind: CommitInfo[];
+  /** Fichiers envoyés / reçus par rapport à l'ancêtre commun. */
+  outgoing: Change[];
+  incoming: Change[];
+  /** Fichiers qui produiront un conflit (mêmes lignes modifiées des deux côtés). */
+  conflicts: string[];
+  /** Modifiés des deux côtés mais fusionnables automatiquement. */
+  shared: string[];
+  /** Fichiers modifiés localement et pas encore enregistrés. */
+  uncommitted: string[];
+  secrets: SecretFinding[];
+  /** Ancêtre commun et têtes locale / distante (pour ouvrir les diffs). */
+  baseOid: string | null;
+  localOid: string | null;
+  remoteOid: string | null;
+}
+
+const PREVIEW_DEPTH = 150;
+const PREVIEW_MAX_FILES = 200;
+
+async function commitsOf(dir: string, ref: string, depth: number) {
+  try {
+    return await git.log({ fs, dir, ref, depth, cache: cacheFor(dir) });
+  } catch {
+    return [];
+  }
+}
+
+const toInfo = (c: LogEntry): CommitInfo => ({
+  oid: c.oid,
+  message: c.commit.message.split("\n")[0],
+  author: c.commit.author.name,
+  time: c.commit.author.timestamp * 1000,
+});
+
+/** Ce qui partirait et ce qui arriverait, sans rien modifier (à appeler après un fetch). */
+export async function previewSync(ctx: GitCtx): Promise<SyncPreview> {
+  const dir = ctx.dir;
+  const branch = await requireBranch(dir);
+  const local = await resolveOrNull(dir, `refs/heads/${branch}`);
+  const up = await resolveOrNull(dir, `refs/remotes/${ctx.remote}/${branch}`);
+  const [mine, theirs] = await Promise.all([
+    local ? commitsOf(dir, local, PREVIEW_DEPTH) : Promise.resolve([]),
+    up ? commitsOf(dir, up, PREVIEW_DEPTH) : Promise.resolve([]),
+  ]);
+  const mineIds = new Set(mine.map((c) => c.oid));
+  const theirIds = new Set(theirs.map((c) => c.oid));
+  let base: string | null = null;
+  if (local && up) {
+    const bases = await git.findMergeBase({ fs, dir, oids: [local, up], cache: cacheFor(dir) });
+    base = (bases && bases[0]) || null;
+  }
+  const outgoing = local && local !== up ? await diffCommits(dir, base, local) : [];
+  const incoming = up && local !== up ? await diffCommits(dir, base, up) : [];
+  const uncommitted = (await getStatus(dir)).map((s) => s.path);
+
+  const conflicts: string[] = [];
+  const shared: string[] = [];
+  const dirty = new Set(uncommitted);
+  const mineByPath = new Map(outgoing.map((c) => [c.path, c]));
+  for (const path of overlapPaths([...outgoing.map((c) => c.path), ...uncommitted], incoming.map((c) => c.path))) {
+    const theirChange = incoming.find((c) => c.path === path)!;
+    const baseBytes = base ? await readBlobOrNull(dir, base, path) : null;
+    const ourBytes = dirty.has(path)
+      ? await readBytes(`${dir}/${path}`)
+      : mineByPath.get(path)?.b
+        ? await blobByOid(dir, mineByPath.get(path)!.b!)
+        : null;
+    const theirBytes = theirChange.b ? await blobByOid(dir, theirChange.b) : null;
+    if (!ourBytes && !theirBytes) continue; // supprimé des deux côtés
+    if (!ourBytes || !theirBytes || isBinary(ourBytes) || isBinary(theirBytes) || (baseBytes && isBinary(baseBytes))) {
+      const same = !!ourBytes && !!theirBytes && ourBytes.length === theirBytes.length && ourBytes.every((v, i) => v === theirBytes[i]);
+      (same ? shared : conflicts).push(path);
+      continue;
+    }
+    const merged = merge3(baseBytes ? decodeUtf8(baseBytes) : "", decodeUtf8(ourBytes), decodeUtf8(theirBytes), { ours: "a", theirs: "b" });
+    (merged.clean ? shared : conflicts).push(path);
+  }
+
+  const secrets: SecretFinding[] = [];
+  for (const c of outgoing.filter((x) => x.b).slice(0, PREVIEW_MAX_FILES)) {
+    const before = c.a ? await blobByOid(dir, c.a) : null;
+    secrets.push(...newSecrets(c.path, before, await blobByOid(dir, c.b!)));
+  }
+
+  return {
+    branch,
+    upstream: !!up,
+    ahead: mine.filter((c) => !theirIds.has(c.oid)).map(toInfo),
+    behind: theirs.filter((c) => !mineIds.has(c.oid)).map(toInfo),
+    outgoing,
+    incoming,
+    conflicts,
+    shared,
+    uncommitted,
+    secrets,
+    baseOid: base,
+    localOid: local,
+    remoteOid: up,
+  };
+}
+
+// ─── Annulation sécurisée et travail non sauvegardé ───────────────────────────
+
+async function publishedCommits(dir: string, depth: number): Promise<Set<string>> {
+  const out = new Set<string>();
+  for (const { remote } of await git.listRemotes({ fs, dir })) {
+    for (const name of await listRemoteBranches(dir, remote).catch(() => [] as string[])) {
+      for (const c of await commitsOf(dir, `refs/remotes/${remote}/${name}`, depth)) out.add(c.oid);
+    }
+  }
+  return out;
+}
+
+/**
+ * Annule le dernier commit s'il n'a été envoyé nulle part (équivalent de `git reset --soft HEAD~1`) :
+ * les fichiers ne sont pas touchés, les changements restent préparés. Renvoie son message.
+ */
+export async function undoLastCommit(dir: string): Promise<string> {
+  const branch = await requireBranch(dir);
+  const head = await resolveOrNull(dir, `refs/heads/${branch}`);
+  if (!head) throw codeError("NothingToUndo");
+  if ((await publishedCommits(dir, 600)).has(head)) throw codeError("AlreadyPushed");
+  const { commit } = await git.readCommit({ fs, dir, oid: head, cache: cacheFor(dir) });
+  if (commit.parent.length !== 1) throw codeError("CannotUndoCommit");
+  await moveBranchTo(dir, branch, commit.parent[0]);
+  return commit.message.trim();
+}
+
+/** Ce qui serait perdu en supprimant la copie locale : fichiers non commités et commits non envoyés. */
+export async function unsavedWork(dir: string): Promise<{ files: number; commits: number }> {
+  const files = (await getStatus(dir)).length;
+  const published = await publishedCommits(dir, 600);
+  const local = new Set<string>();
+  for (const name of await listLocalBranches(dir)) {
+    for (const c of await commitsOf(dir, `refs/heads/${name}`, 200)) if (!published.has(c.oid)) local.add(c.oid);
+  }
+  return { files, commits: local.size };
+}
+
+// ─── Tags ─────────────────────────────────────────────────────────────────────
+
+export interface TagInfo {
+  name: string;
+  /** Commit (ou objet) désigné. */
+  target: string;
+  annotated: boolean;
+  message?: string;
+}
+
+export async function listTags(dir: string): Promise<TagInfo[]> {
+  const names = await git.listTags({ fs, dir });
+  const out: TagInfo[] = [];
+  for (const name of names) {
+    const oid = await resolveOrNull(dir, `refs/tags/${name}`);
+    if (!oid) continue;
+    try {
+      const { tag } = await git.readTag({ fs, dir, oid, cache: cacheFor(dir) });
+      out.push({ name, target: tag.object, annotated: true, message: tag.message.trim() });
+    } catch {
+      out.push({ name, target: oid, annotated: false });
+    }
+  }
+  return out.sort((a, b) => b.name.localeCompare(a.name, undefined, { numeric: true }));
+}
+
+/** Tag sur le dernier commit ; avec un message, tag annoté. N'écrase jamais un tag existant. */
+export async function createTag(ctx: GitCtx, name: string, message?: string) {
+  const dir = ctx.dir;
+  if (!isValidRefName(name)) throw codeError("InvalidRefName");
+  const head = await resolveOrNull(dir, "HEAD");
+  if (!head) throw codeError("NothingToTag");
+  if (await resolveOrNull(dir, `refs/tags/${name}`)) throw codeError("AlreadyExistsError");
+  if (message?.trim()) await git.annotatedTag({ fs, dir, ref: name, object: head, message: message.trim(), tagger: ctx.author });
+  else await git.tag({ fs, dir, ref: name, object: head });
+}
+
+export async function deleteTag(dir: string, name: string) {
+  await git.deleteTag({ fs, dir, ref: name });
+}
+
+/** Un push de tag ne doit pas laisser de fausse branche de suivi `refs/remotes/<distant>/refs/tags/…`. */
+async function dropTagTracking(ctx: GitCtx, name: string) {
+  await git.deleteRef({ fs, dir: ctx.dir, ref: `refs/remotes/${ctx.remote}/refs/tags/${name}` }).catch(() => undefined);
+}
+
+export async function pushTag(ctx: GitCtx, name: string) {
+  await pushRemote(ctx, `refs/tags/${name}`, { remoteRef: `refs/tags/${name}` });
+  await dropTagTracking(ctx, name);
+}
+
+/** Retire le tag du serveur ; à appeler AVANT de le supprimer en local. */
+export async function deleteRemoteTag(ctx: GitCtx, name: string) {
+  await pushRemote(ctx, `refs/tags/${name}`, { remoteRef: `refs/tags/${name}`, delete: true });
+  await dropTagTracking(ctx, name);
 }

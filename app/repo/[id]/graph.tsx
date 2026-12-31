@@ -7,7 +7,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppBackground } from "@/components/AppBackground";
 import { Card, describeError, MONO, ScreenHeader, SectionTitle, timeAgo } from "@/components/GitUi";
 import { GitCommitGraph } from "@/components/GitCommitGraph";
-import { C } from "@/constants/colors";
 import { useI18n } from "@/context/LanguageContext";
 import { useRepos } from "@/context/ReposContext";
 import { useColors } from "@/hooks/useColors";
@@ -100,7 +99,7 @@ export default function GitGraphScreen() {
               <Text style={{ color: colors.mutedForeground, fontSize: 11 }}>{t("g.graph.remoteBranches")}</Text>
             </Card>
             <Card style={{ flex: 1, padding: 13 }}>
-              <Feather name="git-commit" size={17} color={C.violet} />
+              <Feather name="git-commit" size={17} color={colors.violet} />
               <Text style={{ color: colors.foreground, fontSize: 23, fontFamily: "Inter_700Bold", marginTop: 8 }}>{data.commits.length}</Text>
               <Text style={{ color: colors.mutedForeground, fontSize: 11 }}>{t("g.graph.history")}</Text>
             </Card>
@@ -116,7 +115,7 @@ export default function GitGraphScreen() {
                   {container.lastSync ? timeAgo(container.lastSync.at, t) : t("g.graph.never")}
                 </Text>
               </View>
-              {container.pendingRetry ? <Text style={{ color: C.warning, fontSize: 11, fontFamily: "Inter_600SemiBold" }}>{t("g.graph.pending")}</Text> : null}
+              {container.pendingRetry ? <Text style={{ color: colors.warning, fontSize: 11, fontFamily: "Inter_600SemiBold" }}>{t("g.graph.pending")}</Text> : null}
             </View>
             {stats?.upstream ? (
               <View style={{ flexDirection: "row", gap: 16, marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderColor: colors.border }}>

@@ -14,6 +14,7 @@ import { showTypedConfirm } from "@/utils/safeConfirm";
 import * as engine from "@/utils/git/engine";
 import { formatSyncMessage, INTERVALS, repoDir, type AuthMode, type SyncSettings } from "@/utils/git/store";
 import { getSyncKey } from "@/utils/native";
+import { unsavedWarning } from "@/utils/removeWarning";
 
 export default function RepoSettingsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -62,10 +63,11 @@ export default function RepoSettingsScreen() {
     }
   }
 
-  function removeContainer() {
+  async function removeContainer() {
+    const risk = await unsavedWarning(repos.read, id, t);
     const armed = showTypedConfirm({
       title: t("g.repos.removeTitle"),
-      message: `${t("g.repos.removeBody", { name: container.name })}\n\n${t("safe.localBody", { name: container.name })}`,
+      message: `${risk}${t("g.repos.removeBody", { name: container.name })}\n\n${t("safe.localBody", { name: container.name })}`,
       phrase: container.name,
       confirmText: t("g.common.delete"),
       cancelText: t("msg.cancel"),

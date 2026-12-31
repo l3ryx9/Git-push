@@ -1,3 +1,11 @@
+# Sécurité des données, aperçu avant envoi, tags, tableau de bord, thème clair — 31 décembre 2026
+
+Rapport : `docs/RAPPORT_2026-12-31.md`.
+
+- Corrigé : bit exécutable perdu au commit, index illisible traité comme vide, synchro automatique d'un dossier vidé, double commit de fusion, jetons de forge en `http://`.
+- Ajouté : tableau de bord, aperçu avant envoi, tags, recherche globale et rechercher / remplacer, alerte sur les secrets, issues et PR Gitea / Forgejo, thème clair.
+- Tests : 99 réussis. APK non compilé et non essayé sur appareil au moment de l'écriture.
+
 # Vérification de sécurité renforcée — 12 novembre 2026
 
 - Nouvelle fenêtre `TypedConfirmHost` (`utils/safeConfirm.ts`, testée) : pour les actions destructrices, il faut recopier une phrase (nom du dépôt, nom complet GitHub, ou mot de sécurité si plusieurs dépôts) et attendre 2 s avant que le bouton rouge ne s'active.

@@ -6,6 +6,7 @@
 import { isBinary, unifiedDiff, type DiffResult } from "@/utils/git/diff";
 import * as engine from "@/utils/git/engine";
 import { decodeUtf8, listEntries, mapLimit, movePath, pathInfo, readBytes, removePath, writeBytesDeep, writeTextDeep } from "@/utils/git/fs";
+import { isRiskyRegex } from "@/utils/git/safetyPure";
 import { autoStagePaths, cleanRelPath, isWritableRelPath } from "@/utils/git/securityPure";
 import { syncContainer } from "@/utils/git/sync";
 
@@ -282,6 +283,8 @@ const TOOLS: Tool[] = [
       let re: RegExp | null = null;
       if (a.regex) {
         try {
+          // AUDIT-010 : une regex à retour arrière exponentiel figerait le téléphone.
+          if (isRiskyRegex(String(a.query))) return "ERREUR : regex trop coûteuse (quantificateurs imbriqués) : simplifie-la.";
           re = new RegExp(String(a.query), "i");
         } catch (e: any) {
           return `ERREUR : regex invalide (${e?.message ?? e})`;
@@ -300,7 +303,7 @@ const TOOLS: Tool[] = [
         decodeUtf8(bytes)
           .split("\n")
           .forEach((line, i) => {
-            if (hits.length < 60 && (re ? re.test(line) : line.toLowerCase().includes(q))) hits.push(`${f}:${i + 1}: ${line.trim().slice(0, 160)}`);
+            if (hits.length < 60 && (re ? re.test(line.slice(0, 2000)) : line.toLowerCase().includes(q))) hits.push(`${f}:${i + 1}: ${line.trim().slice(0, 160)}`);
           });
       }
       return hits.join("\n") || "Aucun résultat.";
@@ -353,6 +356,7 @@ const TOOLS: Tool[] = [
       let test: (p: string) => boolean;
       if (a.regex) {
         try {
+          if (isRiskyRegex(q)) return "ERREUR : regex trop coûteuse (quantificateurs imbriqués) : simplifie-la.";
           const re = new RegExp(q, "i");
           test = (p) => re.test(p);
         } catch (e: any) {
@@ -626,17 +630,24 @@ const TOOLS: Tool[] = [
     mutating: true,
     preview: async (ctx, a) => {
       const st = await engine.getStatus(ctx.dir);
-      return { title: "commit", detail: `${String(a.message ?? "")}\n\n${st.map((s) => `${s.kind}: ${s.path}`).join("\n")}` };
+      const secrets = await engine.scanWorking(ctx.dir, st.map((s) => s.path));
+      const warning = secrets.length
+        ? `⚠ Secrets possibles :\n${secrets.map((s) => `${s.path}${s.line ? `:${s.line}` : ""} (${s.kind})`).join("\n")}\n\n`
+        : "";
+      return { title: "commit", detail: `${warning}${String(a.message ?? "")}\n\n${st.map((s) => `${s.kind}: ${s.path}`).join("\n")}` };
     },
     run: async (ctx, a) => {
       const st = await engine.getStatus(ctx.dir);
       if (!st.length) return "Rien à commiter.";
-      await engine.stagePaths(ctx.dir, autoStagePaths(st).stage); // fichiers sensibles non suivis exclus (AUDIT-006)
+      // Fichiers sensibles non suivis (AUDIT-006) et nouveaux jetons / clés privées exclus.
+      const { safe, blocked } = await engine.splitBySecrets(ctx.dir, autoStagePaths(st).stage);
+      await engine.stagePaths(ctx.dir, safe);
+      if (!(await engine.getStatus(ctx.dir)).some((s) => s.staged)) return `Rien à commiter${blocked.length ? ` (fichiers contenant un secret écartés : ${blocked.join(", ")})` : ""}.`;
       const prevOid = await engine.resolveOrNull(ctx.dir, "HEAD");
       const oid = await engine.commitStaged(await ctx.gitCtx(), String(a.message ?? "Update"));
       const branch = await engine.currentBranch(ctx.dir);
       if (branch) ctx.undo?.push({ kind: "commit", dir: ctx.dir, branch, prevOid });
-      return `OK : commit ${oid.slice(0, 7)} (${st.length} fichier(s)).`;
+      return `OK : commit ${oid.slice(0, 7)}.${blocked.length ? ` Fichiers contenant un secret NON commités : ${blocked.join(", ")}. Signale-le à l'utilisateur.` : ""}`;
     },
   },
   {
@@ -644,7 +655,25 @@ const TOOLS: Tool[] = [
     description: "Synchronise avec le dépôt distant (commit des changements restants, pull, push).",
     parameters: { type: "object", properties: {} },
     mutating: true,
-    preview: async () => ({ title: "sync" }),
+    // Avant de valider : ce qui va réellement partir (d'après la dernière récupération).
+    preview: async (ctx) => {
+      const c = await getContainer(ctx.containerId);
+      if (!c?.url) return { title: "sync" };
+      try {
+        const p = await engine.previewSync(await ctx.gitCtx());
+        const lines = [
+          `${p.branch} → ${c.remote}`,
+          ...p.ahead.slice(0, 10).map((x) => `↑ ${x.oid.slice(0, 7)} ${x.message}`),
+          ...p.uncommitted.slice(0, 20).map((f) => `commit + envoi : ${f}`),
+          ...(p.behind.length ? [`↓ ${p.behind.length} commit(s) à fusionner`] : []),
+          ...(p.conflicts.length ? [`⚠ conflits probables : ${p.conflicts.join(", ")}`] : []),
+          ...(p.secrets.length ? [`⚠ secrets possibles : ${p.secrets.map((s) => s.path).join(", ")}`] : []),
+        ];
+        return { title: "sync", detail: lines.join("\n") };
+      } catch {
+        return { title: "sync" };
+      }
+    },
     run: async (ctx) => {
       if (!(await getContainer(ctx.containerId))?.url) return "ERREUR : ce dépôt est local (aucun dépôt distant). Rien à synchroniser.";
       const bad = await lintChangedWorkflows(ctx.dir).catch(() => []);

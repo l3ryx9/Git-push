@@ -3,24 +3,32 @@ import React from "react";
 import { StyleSheet, View } from "react-native";
 
 import { withAlpha } from "@/constants/colors";
-import { useColors } from "@/hooks/useColors";
+import { useColors, useScheme } from "@/hooks/useColors";
 
 // Fond « graphe de commits » commun, complété par quelques détails réseau très discrets.
 const BG = require("../assets/images/bg.webp");
 
 export function AppBackground() {
   const colors = useColors();
+  const light = useScheme() === "light";
   return (
     <View style={[StyleSheet.absoluteFill, { pointerEvents: "none", overflow: "hidden" }]}>
-      <Image
-        source={BG}
-        style={StyleSheet.absoluteFill}
-        contentFit="cover"
-        contentPosition="top"
-        cachePolicy="memory"
-        transition={0}
-      />
-      <View style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(5, 12, 10, 0.52)" }]} />
+      {/* L'image de fond est sombre : en thème clair, fond uni. */}
+      {light ? (
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.background }]} />
+      ) : (
+        <>
+          <Image
+            source={BG}
+            style={StyleSheet.absoluteFill}
+            contentFit="cover"
+            contentPosition="top"
+            cachePolicy="memory"
+            transition={0}
+          />
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.veil }]} />
+        </>
+      )}
       {/* Halo supérieur droit : rappelle le réseau planétaire sans concurrencer le contenu. */}
       <View style={{
         position: "absolute", top: -118, right: -92, width: 270, height: 270,

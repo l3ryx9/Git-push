@@ -1,12 +1,12 @@
 import { Image } from "expo-image";
 import { router, useLocalSearchParams, useNavigation } from "expo-router";
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, FlatList, KeyboardAvoidingView, PixelRatio, Platform, ScrollView, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppBackground } from "@/components/AppBackground";
 import { DiffApprovalModal, useAiSettings } from "@/components/AiUi";
-import { describeError, IconBtn, MONO, PromptModal, ScreenHeader } from "@/components/GitUi";
+import { Btn, describeError, IconBtn, MONO, PromptModal, ScreenHeader } from "@/components/GitUi";
 import { useI18n } from "@/context/LanguageContext";
 import { useRepos } from "@/context/ReposContext";
 import { useColors } from "@/hooks/useColors";
@@ -17,11 +17,13 @@ import { aiEditFile } from "@/utils/ai/tasks";
 import { isBinary, unifiedDiff, type DiffResult } from "@/utils/git/diff";
 import { decodeUtf8, pathInfo, readBytes, toUri, writeTextDeep } from "@/utils/git/fs";
 import { repoDir } from "@/utils/git/store";
-import { C } from "@/constants/colors";
+import { withAlpha } from "@/constants/colors";
 import { safeRouteRelPath } from "@/utils/git/securityPure";
+import { findMatches, replaceEvery, replaceMatch } from "@/utils/textSearch";
 
 const IMAGE_RE = /\.(png|jpe?g|gif|webp|bmp|ico|svg)$/i;
 const MAX_EDIT = 1024 * 1024;
+const LINE_HEIGHT = 19;
 
 // ─── Coloration syntaxique légère ─────────────────────────────────────────────
 
@@ -61,7 +63,7 @@ function tokenize(line: string, hash: boolean, palette: Record<string, string>):
 }
 
 export default function EditorScreen() {
-  const { id, path = "" } = useLocalSearchParams<{ id: string; path: string }>();
+  const { id, path = "", find } = useLocalSearchParams<{ id: string; path: string; find?: string }>();
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const { t, lang } = useI18n() as ReturnType<typeof useI18n> & { lang: string };
@@ -84,6 +86,17 @@ export default function EditorScreen() {
   const [text, setText] = useState("");
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
+  /** Fichier volumineux : consultation seule (un champ de saisie de plusieurs Mo fige Android). */
+  const [readOnly, setReadOnly] = useState(false);
+  // Recherche / remplacement : `find` arrive pré-rempli depuis la recherche globale.
+  const [searching, setSearching] = useState(!!find);
+  const [query, setQuery] = useState(find ?? "");
+  const [replacement, setReplacement] = useState("");
+  const [caseSensitive, setCaseSensitive] = useState(false);
+  const [cursor, setCursor] = useState(0);
+  const listRef = useRef<FlatList<string>>(null);
+  // Hauteur de ligne suivant la taille de police du système (sinon le texte agrandi est rogné).
+  const rowHeight = Math.ceil(LINE_HEIGHT * Math.max(1, PixelRatio.getFontScale()));
   const dirtyRef = useRef(false);
   const dirty = text !== original;
   useEffect(() => {
@@ -114,6 +127,7 @@ export default function EditorScreen() {
         const s = decodeUtf8(bytes);
         setOriginal(s);
         setText(s);
+        setReadOnly(info.size > MAX_EDIT);
         if (!s.length) setEditing(true);
       } catch (e) {
         showAlert(path, describeError(e, t));
@@ -145,13 +159,47 @@ export default function EditorScreen() {
   }, [navigation, t]);
 
   const palette = useMemo(
-    () => ({ comment: "#6a737d", string: "#9ecbff", number: "#f8c555", keyword: "#ff7b72" }),
-    []
+    () => ({ comment: colors.codeComment, string: colors.codeString, number: colors.codeNumber, keyword: colors.codeKeyword }),
+    [colors]
   );
   const hash = HASH_COMMENT.test(path);
   const plain = NO_HIGHLIGHT.test(path) || text.length > 400000;
   const lines = useMemo(() => (editing ? [] : text.split("\n")), [text, editing]);
   const gutter = String(lines.length).length * 8 + 14;
+
+  const matches = useMemo(() => (searching && !editing ? findMatches(text, query, caseSensitive) : []), [searching, editing, text, query, caseSensitive]);
+  const current = matches.length ? Math.min(cursor, matches.length - 1) : -1;
+  const matchedLines = useMemo(() => new Set(matches.map((m) => m.line)), [matches]);
+  const currentLine = current >= 0 ? matches[current].line : -1;
+  useEffect(() => {
+    if (currentLine < 0) return;
+    const timer = setTimeout(() => listRef.current?.scrollToIndex({ index: currentLine, viewPosition: 0.3, animated: false }), 50);
+    return () => clearTimeout(timer);
+  }, [currentLine]);
+
+  function step(delta: number) {
+    if (matches.length) setCursor((current + delta + matches.length) % matches.length);
+  }
+
+  function replaceCurrent() {
+    if (current >= 0 && !readOnly) setText(replaceMatch(text, matches[current], replacement));
+  }
+
+  function replaceAllMatches() {
+    if (!matches.length || readOnly) return;
+    showConfirm({
+      title: t("g.find.replaceAll"),
+      message: t("g.find.replaceAllBody", { n: matches.length }),
+      confirmText: t("g.find.replaceAll"),
+      cancelText: t("msg.cancel"),
+      onConfirm: () => setText(replaceEvery(text, query, replacement, caseSensitive).text),
+    });
+  }
+
+  function toggleSearch() {
+    if (!searching) setEditing(false);
+    setSearching((v) => !v);
+  }
 
   async function save() {
     setSaving(true);
@@ -205,13 +253,23 @@ export default function EditorScreen() {
     <View style={{ flexDirection: "row" }}>
       {aiReady(ai) && !path.startsWith(".git/") ? (
         aiBusy ? (
-          <ActivityIndicator size="small" color={C.ai} style={{ paddingHorizontal: 8 }} />
+          <ActivityIndicator size="small" color={colors.ai} style={{ paddingHorizontal: 8 }} />
         ) : (
-          <IconBtn icon="zap" label={t("a11y.askAi")} color={C.ai} onPress={() => setAskAi(true)} />
+          <IconBtn icon="zap" label={t("a11y.askAi")} color={colors.ai} onPress={() => setAskAi(true)} />
         )
       ) : null}
       {dirty ? <IconBtn icon="save" label={t("a11y.save")} color={colors.accent} onPress={save} disabled={saving} /> : null}
-      <IconBtn icon={editing ? "eye" : "edit-2"} label={t(editing ? "a11y.preview" : "a11y.edit")} onPress={() => setEditing((v) => !v)} />
+      <IconBtn icon="search" label={t("a11y.find")} color={searching ? colors.accent : undefined} onPress={toggleSearch} />
+      {readOnly ? null : (
+        <IconBtn
+          icon={editing ? "eye" : "edit-2"}
+          label={t(editing ? "a11y.preview" : "a11y.edit")}
+          onPress={() => {
+            setSearching(false);
+            setEditing((v) => !v);
+          }}
+        />
+      )}
     </View>
   );
 
@@ -219,6 +277,49 @@ export default function EditorScreen() {
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.background }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <AppBackground />
       <ScreenHeader art="editor" title={name + (dirty ? " •" : "")} subtitle={path} right={right} onBack={() => router.back()} />
+      {readOnly ? <Text style={{ color: colors.warning, fontSize: 11, paddingHorizontal: 12, paddingTop: 6 }}>{t("g.editor.readOnly")}</Text> : null}
+      {searching && !editing && binary === null && !isImage ? (
+        <View style={{ paddingHorizontal: 12, paddingVertical: 8, gap: 6, borderBottomWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+            <TextInput
+              accessibilityLabel={t("g.find.query")}
+              value={query}
+              onChangeText={(v) => {
+                setQuery(v);
+                setCursor(0);
+              }}
+              placeholder={t("g.find.query")}
+              placeholderTextColor={colors.mutedForeground}
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoFocus={!find}
+              style={{ flex: 1, minHeight: 40, color: colors.foreground, fontFamily: MONO, fontSize: 13, backgroundColor: colors.input, borderRadius: 8, paddingHorizontal: 10 }}
+            />
+            <Text style={{ color: colors.mutedForeground, fontSize: 11, minWidth: 48, textAlign: "center" }}>
+              {matches.length ? `${current + 1}/${matches.length}` : "0"}
+            </Text>
+            <IconBtn icon="chevron-up" label={t("g.find.previous")} onPress={() => step(-1)} disabled={!matches.length} />
+            <IconBtn icon="chevron-down" label={t("g.find.next")} onPress={() => step(1)} disabled={!matches.length} />
+            <IconBtn icon="type" label={t("g.find.case")} color={caseSensitive ? colors.accent : colors.mutedForeground} onPress={() => setCaseSensitive((v) => !v)} />
+          </View>
+          {readOnly ? null : (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <TextInput
+                accessibilityLabel={t("g.find.replacement")}
+                value={replacement}
+                onChangeText={setReplacement}
+                placeholder={t("g.find.replacement")}
+                placeholderTextColor={colors.mutedForeground}
+                autoCapitalize="none"
+                autoCorrect={false}
+                style={{ flex: 1, minHeight: 40, color: colors.foreground, fontFamily: MONO, fontSize: 13, backgroundColor: colors.input, borderRadius: 8, paddingHorizontal: 10 }}
+              />
+              <Btn small label={t("g.find.replace")} onPress={replaceCurrent} disabled={current < 0} />
+              <Btn small label={t("g.find.all")} onPress={replaceAllMatches} disabled={!matches.length} />
+            </View>
+          )}
+        </View>
+      ) : null}
       {loading ? (
         <ActivityIndicator color={colors.accent} style={{ marginTop: 30 }} />
       ) : isImage ? (
@@ -250,18 +351,27 @@ export default function EditorScreen() {
       ) : (
         <ScrollView horizontal style={{ flex: 1 }} contentContainerStyle={{ minWidth: "100%" }}>
           <FlatList
+            ref={listRef}
             data={lines}
+            extraData={`${currentLine}|${matchedLines.size}|${query}`}
+            getItemLayout={(_, index) => ({ length: rowHeight, offset: rowHeight * index + 8, index })}
             keyExtractor={(_, i) => String(i)}
             style={{ flex: 1 }}
             initialNumToRender={60}
             windowSize={15}
             contentContainerStyle={{ paddingVertical: 8, paddingBottom: insets.bottom + 30 }}
             renderItem={({ item, index }) => (
-              <View style={{ flexDirection: "row" }}>
+              <View
+                style={{
+                  flexDirection: "row",
+                  height: rowHeight,
+                  backgroundColor: index === currentLine ? withAlpha(colors.amber, 0.3) : matchedLines.has(index) ? withAlpha(colors.amber, 0.13) : "transparent",
+                }}
+              >
                 <Text style={{ width: gutter, textAlign: "right", paddingRight: 10, color: colors.mutedForeground, fontFamily: MONO, fontSize: 12, lineHeight: 19 }}>
                   {index + 1}
                 </Text>
-                <Text style={{ color: colors.foreground, fontFamily: MONO, fontSize: 13, lineHeight: 19, paddingRight: 16 }}>
+                <Text numberOfLines={1} style={{ color: colors.foreground, fontFamily: MONO, fontSize: 13, lineHeight: LINE_HEIGHT, paddingRight: 16 }}>
                   {plain
                     ? item
                     : tokenize(item, hash, palette).map((tk, i) =>

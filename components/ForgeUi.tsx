@@ -5,7 +5,6 @@ import { Text, View } from "react-native";
 
 import { useColors } from "@/hooks/useColors";
 import type { ForgeRef, Kind } from "@/utils/forge";
-import { C } from "@/constants/colors";
 
 type T = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -16,7 +15,7 @@ export function useForgeRef(): ForgeRef & { raw: Record<string, string | undefin
   const raw: Record<string, string | undefined> = {};
   for (const [k, v] of Object.entries(params)) raw[k] = Array.isArray(v) ? v[0] : v;
   return {
-    provider: raw.provider === "gitlab" ? "gitlab" : "github",
+    provider: raw.provider === "gitlab" || raw.provider === "gitea" ? raw.provider : "github",
     project: raw.project ?? "",
     accountId: raw.accountId || undefined,
     raw,
@@ -44,7 +43,7 @@ export function StateBadge({ state, draft, t }: { state: "open" | "closed" | "me
   const map = {
     open: { c: colors.accent, i: "circle" as const },
     closed: { c: colors.destructive, i: "x-circle" as const },
-    merged: { c: C.violet, i: "git-merge" as const },
+    merged: { c: colors.violet, i: "git-merge" as const },
   };
   const m = map[state];
   return (
@@ -56,7 +55,7 @@ export function StateBadge({ state, draft, t }: { state: "open" | "closed" | "me
 }
 
 export function runColor(status: string, conclusion: string | null, colors: ReturnType<typeof useColors>) {
-  if (status !== "completed") return C.warning;
+  if (status !== "completed") return colors.warning;
   if (conclusion === "success") return colors.accent;
   if (conclusion === "failure" || conclusion === "timed_out" || conclusion === "startup_failure") return colors.destructive;
   return colors.mutedForeground;
@@ -77,8 +76,8 @@ export function PatchView({ patch }: { patch: string }) {
   return (
     <View style={{ paddingVertical: 4 }}>
       {lines.map((l, i) => {
-        const c = l.startsWith("+") ? C.diffAdd : l.startsWith("-") ? C.diffDel : l.startsWith("@@") ? C.info : colors.foreground;
-        const bg = l.startsWith("+") ? "#0f2a17" : l.startsWith("-") ? "#2d1215" : l.startsWith("@@") ? "#0d1d33" : "transparent";
+        const c = l.startsWith("+") ? colors.diffAdd : l.startsWith("-") ? colors.diffDel : l.startsWith("@@") ? colors.info : colors.foreground;
+        const bg = l.startsWith("+") ? colors.diffAddBg : l.startsWith("-") ? colors.diffDelBg : l.startsWith("@@") ? colors.diffHunkBg : "transparent";
         return (
           <Text key={i} style={{ color: c, backgroundColor: bg, fontFamily: "monospace", fontSize: 11, lineHeight: 16, paddingHorizontal: 8 }}>
             {l || " "}

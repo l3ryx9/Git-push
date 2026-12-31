@@ -10,7 +10,7 @@ import { useAiSettings } from "@/components/AiUi";
 import { withAlpha } from "@/constants/colors";
 import { TAB_BAR_GAP, TAB_BAR_HEIGHT } from "@/constants/layout";
 import { useI18n } from "@/context/LanguageContext";
-import { useColors } from "@/hooks/useColors";
+import { useColors, useScheme } from "@/hooks/useColors";
 
 const RADIUS = 28;
 
@@ -35,6 +35,7 @@ function TabIcon({ focused, children }: { focused: boolean; children: React.Reac
 
 export default function TabLayout() {
   const colors = useColors();
+  const scheme = useScheme();
   const insets = useSafeAreaInsets();
   const { t } = useI18n();
   const ai = useAiSettings();
@@ -86,7 +87,7 @@ export default function TabLayout() {
               },
             ]}
           >
-            {isIOS ? <BlurView intensity={70} tint="dark" style={StyleSheet.absoluteFill} /> : null}
+            {isIOS ? <BlurView intensity={70} tint={scheme} style={StyleSheet.absoluteFill} /> : null}
           </View>
         ),
         tabBarLabelStyle: {

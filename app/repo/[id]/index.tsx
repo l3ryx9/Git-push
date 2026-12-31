@@ -37,7 +37,8 @@ import { FavoriteButton, useToggleFavorite } from "@/components/FavoriteButton";
 import { shouldTouchOpened } from "@/utils/homePure";
 import { suggestCommitMessage } from "@/utils/ai/tasks";
 import { forgeFromUrl, type ForgeRef } from "@/utils/forge";
-import { C } from "@/constants/colors";
+import { redactSecrets } from "@/utils/ai/pure";
+import { formatCount } from "@/utils/git/safetyPure";
 import { showToast } from "@/utils/toast";
 
 export default function RepoScreen() {
@@ -54,7 +55,7 @@ export default function RepoScreen() {
 
   const [status, setStatus] = useState<FileStatus[] | null>(null);
   const [branch, setBranch] = useState<string | null>(null);
-  const [ab, setAb] = useState<{ ahead: number; behind: number; upstream: boolean } | null>(null);
+  const [ab, setAb] = useState<engine.AheadBehind | null>(null);
   const [message, setMessage] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -132,6 +133,10 @@ export default function RepoScreen() {
     }
   }
 
+  function askAi(prompt: string) {
+    router.navigate({ pathname: "/(tabs)/ai", params: { repo: id, prompt, n: String(Date.now()) } } as any);
+  }
+
   async function act<T>(label: string, fn: () => Promise<T>, done?: (r: T) => void) {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
     try {
@@ -140,7 +145,18 @@ export default function RepoScreen() {
       done?.(r);
     } catch (e) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => undefined);
-      showAlert(t(`g.op.${label}`), describeError(e, t));
+      const explained = describeError(e, t);
+      showAlert(
+        t(`g.op.${label}`),
+        explained,
+        showAi
+          ? [
+              { text: "OK" },
+              // Le message est nettoyé de tout jeton avant d'être proposé à l'assistant.
+              { text: t("ai.explainError"), onPress: () => askAi(t("ai.prompt.explainError", { op: label, error: redactSecrets(explained) })) },
+            ]
+          : undefined
+      );
     } finally {
       void load();
     }
@@ -156,17 +172,8 @@ export default function RepoScreen() {
       showToast(t("g.feedback.done"), "success", t("g.op.fetch"))
     );
   const onPull = () => act("pull", () => repos.withBusy(id, "pull", (onProgress) => pullContainer(id, onProgress)), afterMerge);
-  const onPush = () =>
-    act(
-      "push",
-      () =>
-        repos.run(id, "push", async (ctx) => {
-          const b = await engine.currentBranch(ctx.dir);
-          if (!b) throw engine.codeError("NoBranch");
-          await engine.pushRemote(ctx, b);
-        }),
-      () => showToast(t("g.push.done"), "success", t("g.op.push"))
-    );
+  // Le push passe par l'aperçu : on voit les commits et fichiers avant de les envoyer.
+  const onPush = () => go("preview");
 
   const changes = status ?? [];
   const staged = changes.filter((x) => x.staged);
@@ -194,14 +201,36 @@ export default function RepoScreen() {
     const msg = message.trim();
     if (!msg) return showAlert(t("g.commit.title"), t("g.commit.needMessage"));
     if (!staged.length) return showAlert(t("g.commit.title"), t("g.commit.nothingStaged"));
-    void act(
-      "commit",
-      () => repos.run(id, "commit", (ctx) => engine.commitStaged(ctx, msg)),
-      () => {
-        setMessage("");
-        showToast(t("g.feedback.done"), "success", t("g.op.commit"));
-      }
-    );
+    const run = () =>
+      void act(
+        "commit",
+        () => repos.run(id, "commit", (ctx) => engine.commitStaged(ctx, msg)),
+        () => {
+          setMessage("");
+          showToast(t("g.feedback.done"), "success", t("g.op.commit"));
+        }
+      );
+    // Contrôle des secrets dans ce qui va être enregistré (la valeur n'est jamais affichée).
+    // « busy » pendant le contrôle : un double appui ne crée pas deux commits.
+    void repos
+      .withBusy(id, "commit", () => repos.read(id, (ctx) => engine.scanStaged(ctx.dir, staged.map((x) => x.path))))
+      .then((found) => {
+        if (!found.length) return run();
+        showConfirm({
+          title: t("g.secrets.title"),
+          message: t("g.secrets.commitBody", {
+            list: found
+              .slice(0, 6)
+              .map((s) => `• ${s.path}${s.line ? `:${s.line}` : ""} (${t(`g.secrets.kind.${s.kind}`)})`)
+              .join("\n"),
+          }),
+          confirmText: t("g.secrets.commitAnyway"),
+          cancelText: t("msg.cancel"),
+          destructive: true,
+          onConfirm: run,
+        });
+      })
+      .catch((e) => showAlert(t("g.commit.title"), describeError(e, t)));
   }
 
   const busyText = op ? progressText(repos.progress[id], t) ?? t(`g.op.${op}`) : undefined;
@@ -242,7 +271,7 @@ export default function RepoScreen() {
             <Text style={s.branch} numberOfLines={1}>{branch ?? t("home.unborn")}</Text>
             {ab && ab.upstream ? (
               <Text style={s.counts}>
-                ↑{ab.ahead >= 0 ? ab.ahead : "?"} ↓{ab.behind >= 0 ? ab.behind : "?"}
+                ↑{formatCount(ab.ahead, ab.aheadCapped)} ↓{formatCount(ab.behind, ab.behindCapped)}
               </Text>
             ) : ab ? (
               <Text style={s.counts}>{t("g.repo.noUpstream")}</Text>
@@ -261,9 +290,9 @@ export default function RepoScreen() {
           </Pressable>
         ) : null}
         {container.pendingRetry ? (
-          <View style={[s.banner, { borderColor: C.warning }]}>
-            <Feather name="wifi-off" size={15} color={C.warning} />
-            <Text style={[s.bannerText, { color: C.warning }]}>{t("g.repo.retryBanner")}</Text>
+          <View style={[s.banner, { borderColor: colors.warning }]}>
+            <Feather name="wifi-off" size={15} color={colors.warning} />
+            <Text style={[s.bannerText, { color: colors.warning }]}>{t("g.repo.retryBanner")}</Text>
           </View>
         ) : null}
         {loadError ? <Text style={{ color: colors.destructive, marginTop: 10, fontSize: 12 }}>{loadError}</Text> : null}
@@ -277,7 +306,7 @@ export default function RepoScreen() {
             <Feather
               name={changes.length ? "file-text" : "check-circle"}
               size={17}
-              color={changes.length ? C.warning : colors.accent}
+              color={changes.length ? colors.warning : colors.accent}
             />
             <Text style={{ color: colors.foreground, fontSize: 13, flex: 1 }}>
               {changes.length
@@ -388,6 +417,9 @@ export default function RepoScreen() {
           )}
         </Card>
         {changes.length ? <Text style={s.hint}>{t("g.changes.hint")}</Text> : null}
+        {changes.length && showAi ? (
+          <Btn small label={t("ai.reviewChanges")} icon="zap" onPress={() => askAi(t("ai.prompt.review"))} style={{ marginTop: 8 }} />
+        ) : null}
 
         {/* Enregistrement guidé */}
         {!container.merge ? (
@@ -439,16 +471,19 @@ export default function RepoScreen() {
           {showAi ? (
             <NavRow icon="zap" label={t("ai.assistant")} value={t("ai.assistantHint")} onPress={() => router.navigate({ pathname: "/(tabs)/ai", params: { repo: id } } as any)} />
           ) : null}
+          <NavRow icon="eye" label={t("g.preview.title")} onPress={() => go("preview")} />
           <NavRow icon="folder" label={t("g.nav.files")} onPress={() => go("files")} />
+          <NavRow icon="search" label={t("g.search.title")} onPress={() => go("search")} />
           <NavRow icon="git-commit" label={t("g.nav.commits")} onPress={() => go("commits")} />
           <NavRow icon="git-branch" label={t("g.nav.branches")} value={branch ?? undefined} onPress={() => go("branches")} />
+          <NavRow icon="tag" label={t("g.tags.title")} onPress={() => go("tags")} />
           <NavRow icon="globe" label={t("g.nav.remotes")} value={container.remote} onPress={() => go("remotes")} />
           <NavRow icon="sliders" label={t("g.nav.settings")} onPress={() => go("settings")} last />
         </Card>
 
         {forge ? (
           <>
-            <SectionTitle>{forge.provider === "github" ? "GITHUB" : "GITLAB"}</SectionTitle>
+            <SectionTitle>{forge.provider === "github" ? "GITHUB" : forge.provider === "gitlab" ? "GITLAB" : "GITEA / FORGEJO"}</SectionTitle>
             <Card>
               <NavRow icon="alert-circle" label={t("f.issues")} onPress={() => goForge("list", forge, { kind: "issues" })} />
               <NavRow

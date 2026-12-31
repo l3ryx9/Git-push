@@ -10,7 +10,6 @@ import { useRepos } from "@/context/ReposContext";
 import { useColors } from "@/hooks/useColors";
 import * as engine from "@/utils/git/engine";
 import type { LogEntry } from "@/utils/git/engine";
-import { C } from "@/constants/colors";
 
 const PAGE = 40;
 
@@ -73,19 +72,19 @@ export default function CommitsScreen() {
           <TextInput
             value={query}
             onChangeText={setQuery}
-            placeholder="Rechercher un commit, auteur ou SHA…"
+            placeholder={t("g.commits.search")}
             placeholderTextColor={colors.mutedForeground}
             autoCapitalize="none"
             autoCorrect={false}
             returnKeyType="search"
             style={{ flex: 1, color: colors.foreground, fontSize: 13, paddingVertical: 9 }}
-            accessibilityLabel="Rechercher dans l’historique des commits"
+            accessibilityLabel={t("g.commits.searchA11y")}
           />
-          {!!query && <Pressable onPress={() => setQuery("")} hitSlop={10} accessibilityRole="button" accessibilityLabel="Effacer la recherche"><Text style={{ color: colors.mutedForeground, fontSize: 18 }}>×</Text></Pressable>}
+          {!!query && <Pressable onPress={() => setQuery("")} hitSlop={10} accessibilityRole="button" accessibilityLabel={t("g.commits.clear")}><Text style={{ color: colors.mutedForeground, fontSize: 18 }}>×</Text></Pressable>}
         </View>
         {log !== null ? (
           <Text style={{ color: colors.mutedForeground, fontSize: 11, marginTop: 8 }}>
-            {visibleLog.length === log.length ? `${log.length} commit${log.length > 1 ? "s" : ""} chargé${log.length > 1 ? "s" : ""}` : `${visibleLog.length} résultat${visibleLog.length > 1 ? "s" : ""} sur ${log.length} commits chargés`}
+            {visibleLog.length === log.length ? t("g.commits.loaded", { n: log.length }) : t("g.commits.results", { n: visibleLog.length, total: log.length })}
           </Text>
         ) : null}
       </View>
@@ -99,7 +98,7 @@ export default function CommitsScreen() {
           data={visibleLog}
           keyExtractor={(x) => x.oid}
           contentContainerStyle={{ paddingBottom: insets.bottom + 30, flexGrow: visibleLog.length === 0 ? 1 : 0 }}
-          ListEmptyComponent={<Empty icon="git-commit" art="history" text={normalizedQuery ? "Aucun commit ne correspond à cette recherche." : error ?? t("home.noCommits")} />}
+          ListEmptyComponent={<Empty icon="git-commit" art="history" text={normalizedQuery ? t("g.commits.noMatch") : error ?? t("home.noCommits")} />}
           onEndReachedThreshold={0.4}
           onEndReached={() => {
             if (end || normalizedQuery || loadingMore.current) return;
@@ -124,7 +123,7 @@ export default function CommitsScreen() {
               >
                 <View style={{ width: 18, alignItems: "center", alignSelf: "stretch", justifyContent: "center" }}>
                   <View style={{ position: "absolute", top: 0, bottom: 0, width: 2, backgroundColor: colors.border }} />
-                  <View style={{ width: 10, height: 10, borderRadius: 5, borderWidth: 2, borderColor: merge ? C.violet : colors.green, backgroundColor: colors.background }} />
+                  <View style={{ width: 10, height: 10, borderRadius: 5, borderWidth: 2, borderColor: merge ? colors.violet : colors.green, backgroundColor: colors.background }} />
                 </View>
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={{ color: colors.foreground, fontSize: 13, fontFamily: "Inter_500Medium" }} numberOfLines={2}>
@@ -133,7 +132,7 @@ export default function CommitsScreen() {
                   <Text style={{ color: colors.mutedForeground, fontSize: 11, marginTop: 4 }} numberOfLines={1}>
                     {a.name} · {timeAgo(a.timestamp * 1000, t)}
                   </Text>
-                  {merge ? <View style={{ alignSelf: "flex-start", marginTop: 5, backgroundColor: `${C.violet}18`, borderRadius: 5, paddingHorizontal: 6, paddingVertical: 2 }}><Text style={{ color: C.violet, fontSize: 11, fontFamily: "Inter_600SemiBold" }}>MERGE · {item.commit.parent.length} parents</Text></View> : null}
+                  {merge ? <View style={{ alignSelf: "flex-start", marginTop: 5, backgroundColor: `${colors.violet}18`, borderRadius: 5, paddingHorizontal: 6, paddingVertical: 2 }}><Text style={{ color: colors.violet, fontSize: 11, fontFamily: "Inter_600SemiBold" }}>MERGE · {item.commit.parent.length} parents</Text></View> : null}
                 </View>
                 <View style={{ alignItems: "flex-end", gap: 4 }}>
                   <Text style={{ color: colors.accent, fontSize: 11, fontFamily: MONO, backgroundColor: colors.greenBg, paddingHorizontal: 7, paddingVertical: 4, borderRadius: 5 }}>

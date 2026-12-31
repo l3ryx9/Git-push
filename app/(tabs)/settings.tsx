@@ -24,7 +24,9 @@ import { useGitHub } from "@/context/GitHubContext";
 import { useI18n } from "@/context/LanguageContext";
 import { useColors } from "@/hooks/useColors";
 import { showConfirm } from "@/utils/dialogs";
-import { C, withAlpha } from "@/constants/colors";
+import { getThemePreference, setThemePreference, type ThemePreference } from "@/utils/theme";
+import { Segmented } from "@/components/GitUi";
+import { withAlpha } from "@/constants/colors";
 
 function Row({
   icon,
@@ -85,6 +87,7 @@ export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
   const { t } = useI18n();
   const { user, repos, logout, loading } = useGitHub();
+  const [theme, setTheme] = React.useState<ThemePreference>(getThemePreference());
 
   React.useEffect(() => {
     if (!loading && !user) router.replace("/login");
@@ -93,7 +96,7 @@ export default function SettingsScreen() {
   if (loading) return (
     <View style={{ flex: 1, backgroundColor: colors.background, alignItems: "center", justifyContent: "center" }}>
       <AppBackground />
-      <ActivityIndicator color={C.accent} size="large" />
+      <ActivityIndicator color={colors.accent} size="large" />
     </View>
   );
 
@@ -174,6 +177,19 @@ export default function SettingsScreen() {
               right={<LanguagePicker compact={false} />}
             />
           </View>
+          <Text style={[s.sectionTitle, { marginTop: 14 }]}>{t("g.theme.title")}</Text>
+          <Segmented
+            value={theme}
+            onChange={(v) => {
+              setTheme(v);
+              void setThemePreference(v);
+            }}
+            options={[
+              { value: "dark", label: t("g.theme.dark") },
+              { value: "light", label: t("g.theme.light") },
+              { value: "system", label: t("g.theme.system") },
+            ]}
+          />
         </View>
 
         {/* Intelligence artificielle */}

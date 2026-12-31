@@ -21,6 +21,7 @@ import {
   updateContainer,
   type SyncReason,
 } from "./store";
+import { recordSync } from "./syncLog";
 
 const chains = new Map<string, Promise<unknown>>();
 
@@ -52,12 +53,14 @@ export async function syncContainer(id: string, reason: SyncReason, onProgress?:
         merge: merge ?? null,
         branch,
       });
+      await recordSync({ repo: id, at: Date.now(), ok: !merge, reason, committed: summary.committed, pulled: summary.pulled, pushed: summary.pushed });
       reportSyncToWidget(!merge);
       return summary;
     } catch (e: any) {
       reportSyncToWidget(false);
       const network = engine.isNetworkError(e);
       if (!network) void logError(`sync:${reason}`, e);
+      await recordSync({ repo: id, at: Date.now(), ok: false, reason, error: redactSecrets(String(e?.message ?? e)).slice(0, 300) });
       await updateContainer(id, (cur) => ({
         lastSync: { at: Date.now(), ok: false, reason, error: redactSecrets(String(e?.message ?? e)).slice(0, 300) },
         pendingRetry: network && cur.sync.retryOnNetwork ? true : cur.pendingRetry,

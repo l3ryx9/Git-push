@@ -17,6 +17,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppBackground } from "@/components/AppBackground";
+import { Dashboard } from "@/components/Dashboard";
 import { goForge } from "@/components/ForgeUi";
 import { useToggleFavorite } from "@/components/FavoriteButton";
 import { timeAgo } from "@/components/GitUi";
@@ -392,6 +393,12 @@ export default function HomeScreen() {
             <HeroGraph width={112} height={82} />
           </View>
         </View>
+
+        {containers.length > 0 ? (
+          <HomeSection title={t("g.dash.title")} action={{ label: t("hm.seeAll"), onPress: () => router.push("/(tabs)/repos") }}>
+            <Dashboard onOpen={(id) => openRepo(id)} />
+          </HomeSection>
+        ) : null}
 
         {/* ── Mes raccourcis ── */}
         <HomeSection title={t("hm.shortcuts")}>

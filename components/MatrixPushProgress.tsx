@@ -2,7 +2,7 @@ import React, { useEffect, useRef } from "react";
 import { Animated, Easing, Text, View } from "react-native";
 
 import { isReduceMotion } from "@/components/GitUi";
-import { withAlpha } from "@/constants/colors";
+import { C, withAlpha } from "@/constants/colors";
 import { radius, space, typography as typo } from "@/constants/theme";
 import { useI18n } from "@/context/LanguageContext";
 import { useColors } from "@/hooks/useColors";
@@ -26,7 +26,8 @@ function formatCount(value: number): string {
 export function MatrixPushProgress({ progress, label }: { progress?: Progress; label: string }) {
   const colors = useColors();
   const { t } = useI18n();
-  const tint = colors.accent;
+  // Panneau « console » toujours sombre : accent de la palette sombre dans les deux thèmes.
+  const tint = C.accent;
   const scan = useRef(new Animated.Value(0)).current;
   const pulse = useRef(new Animated.Value(1)).current;
   const still = isReduceMotion();

@@ -567,11 +567,23 @@ export function GitHubProvider({ children }: { children: React.ReactNode }) {
         rootTreeSha = ((await commitRes.json()) as { tree: { sha: string } }).tree.sha;
       }
 
+      // Un script exécutable déjà dans le dépôt (gradlew…) doit le rester : on relit son mode.
+      const executable = new Set<string>();
+      try {
+        const listRes = await ghFetch(tok, `${base}/git/trees/${rootTreeSha}?recursive=1`);
+        if (listRes.ok) {
+          const list = (await listRes.json()) as { tree?: { path: string; mode: string }[] };
+          for (const x of list.tree ?? []) if (x.mode === "100755") executable.add(x.path);
+        }
+      } catch {
+        /* liste indisponible : envoi comme auparavant */
+      }
+
       const treeRes = await ghFetch(tok, `${base}/git/trees`, {
         method: "POST",
         body: JSON.stringify({
           base_tree: rootTreeSha,
-          tree: entries.map((b) => ({ path: b.path, mode: "100644", type: "blob", sha: b.sha })),
+          tree: entries.map((b) => ({ path: b.path, mode: executable.has(b.path) ? "100755" : "100644", type: "blob", sha: b.sha })),
         }),
       });
       if (!treeRes.ok) return { ok: false, error: await ghError(treeRes, "Échec de la création de l'arbre") };

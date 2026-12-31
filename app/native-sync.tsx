@@ -12,7 +12,6 @@ import { useRepos } from "@/context/ReposContext";
 import { useColors } from "@/hooks/useColors";
 import { showAlert, showConfirm } from "@/utils/dialogs";
 import { getWatchRules, Native, saveWatchRules, type WatchRule } from "@/utils/native";
-import { C } from "@/constants/colors";
 import { showToast } from "@/utils/toast";
 
 const ALL = "__all__";
@@ -164,8 +163,8 @@ export default function NativeSyncScreen() {
             <Card style={{ padding: 14, gap: 10 }}>
               <Text style={{ color: colors.mutedForeground, fontSize: 12, lineHeight: 17 }}>{t("n.acc.desc")}</Text>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                <Feather name={enabled ? "check-circle" : "alert-circle"} size={16} color={enabled ? colors.accent : C.warning} />
-                <Text style={{ flex: 1, color: enabled ? colors.accent : C.warning, fontSize: 13, fontFamily: "Inter_600SemiBold" }}>
+                <Feather name={enabled ? "check-circle" : "alert-circle"} size={16} color={enabled ? colors.accent : colors.warning} />
+                <Text style={{ flex: 1, color: enabled ? colors.accent : colors.warning, fontSize: 13, fontFamily: "Inter_600SemiBold" }}>
                   {enabled ? t("n.acc.on") : t("n.acc.off")}
                 </Text>
               </View>

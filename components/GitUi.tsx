@@ -58,6 +58,18 @@ export function describeError(e: any, t: T): string {
       return withNext(t("g.err.mergeNotSupported", { files: files.slice(0, 5).join(", ") }), "g.err.next.merge");
     case "AlreadyExistsError":
       return t("g.err.exists");
+    case "MassDeletion":
+      return t("g.err.massDeletion", { n: Number(e?.data?.deleted ?? 0), total: Number(e?.data?.tracked ?? 0) });
+    case "AlreadyPushed":
+      return t("g.err.alreadyPushed");
+    case "NothingToUndo":
+      return t("g.err.nothingToUndo");
+    case "CannotUndoCommit":
+      return t("g.err.cannotUndo");
+    case "InvalidRefName":
+      return t("g.err.invalidName");
+    case "NothingToTag":
+      return t("g.err.nothingToTag");
     case "UserCanceledError":
       return t("g.err.auth");
     case "ContainerNotFound":

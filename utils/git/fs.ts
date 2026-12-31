@@ -10,6 +10,8 @@
 import { Buffer } from "buffer";
 import * as FS from "expo-file-system/legacy";
 
+import { gitDirOf, isGitStatePath } from "./safetyPure";
+
 const DOC = FS.documentDirectory ?? "file:///data/local/tmp/";
 
 /** Dossier documents de l'app, en chemin POSIX sans « / » final. */
@@ -84,22 +86,46 @@ const promises = {
     // Le test d'existence préalable doublait les allers-retours natifs pour chaque
     // lecture réussie. Un échec est signalé comme ENOENT (isomorphic-git le traite
     // comme « absent », ce qui est le cas dans l'immense majorité des échecs).
-    try {
-      if (utf8) return await FS.readAsStringAsync(toUri(path), { encoding: FS.EncodingType.UTF8 });
-      const b64 = await FS.readAsStringAsync(toUri(path), { encoding: FS.EncodingType.Base64 });
-      return Buffer.from(b64, "base64");
-    } catch {
-      throw fsError("ENOENT", path);
+    // Exception (AUDIT-015) : l'état du dépôt (index, HEAD, refs…). isomorphic-git prend
+    // un index illisible pour un index VIDE : on réessaie avant d'abandonner.
+    const attempts = isGitStatePath(path) ? 3 : 1;
+    for (let attempt = 1; ; attempt++) {
+      try {
+        if (utf8) return await FS.readAsStringAsync(toUri(path), { encoding: FS.EncodingType.UTF8 });
+        const b64 = await FS.readAsStringAsync(toUri(path), { encoding: FS.EncodingType.Base64 });
+        return Buffer.from(b64, "base64");
+      } catch {
+        if (attempts === 1) throw fsError("ENOENT", path);
+        const present = (await info(path).catch(() => null))?.exists;
+        if (present === false) throw fsError("ENOENT", path);
+        if (attempt >= attempts) throw fsError("EIO", path);
+        await new Promise((r) => setTimeout(r, 60 * attempt));
+      }
     }
   },
 
   async writeFile(path: string, data: unknown, opts?: unknown): Promise<void> {
     const enc = encodingOf(opts);
-    if (typeof data === "string" && (!enc || enc === "utf8" || enc === "utf-8")) {
-      await FS.writeAsStringAsync(toUri(path), data, { encoding: FS.EncodingType.UTF8 });
-      return;
+    const asText = typeof data === "string" && (!enc || enc === "utf8" || enc === "utf-8");
+    const write = (target: string) =>
+      asText
+        ? FS.writeAsStringAsync(toUri(target), data as string, { encoding: FS.EncodingType.UTF8 })
+        : FS.writeAsStringAsync(toUri(target), toBase64(data, enc), { encoding: FS.EncodingType.Base64 });
+    // État du dépôt : écriture dans un fichier temporaire puis renommage, pour qu'une
+    // fermeture de l'app en pleine écriture ne laisse pas un index ou une ref tronqués.
+    const gitDir = isGitStatePath(path) ? gitDirOf(path) : null;
+    if (gitDir) {
+      const tmp = `${gitDir}/gitpush-tmp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+      try {
+        await write(tmp);
+        await FS.moveAsync({ from: toUri(tmp), to: toUri(path) });
+        return;
+      } catch {
+        // Renommage refusé (ou dossier absent) : écriture directe, comme auparavant.
+        await FS.deleteAsync(toUri(tmp), { idempotent: true }).catch(() => undefined);
+      }
     }
-    await FS.writeAsStringAsync(toUri(path), toBase64(data, enc), { encoding: FS.EncodingType.Base64 });
+    await write(path);
   },
 
   async mkdir(path: string): Promise<void> {
