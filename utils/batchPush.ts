@@ -99,7 +99,7 @@ export function createBatchPusher(opts: {
       res = { ok: false, error: e instanceof Error ? e.message : String(e) };
     }
     if (!res.ok) {
-      error = res.error ?? "Échec de l'envoi";
+      error = res.error ?? "Upload failed";
       return;
     }
     commits = n;

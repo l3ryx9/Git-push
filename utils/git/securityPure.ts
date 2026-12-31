@@ -110,7 +110,7 @@ export function syncIntentDecision(keyParam: string | undefined | null, expected
 export function cleanRelPath(p: unknown): string {
   const raw = String(p ?? "").trim().replace(/\\/g, "/");
   const segs = raw.split("/").filter((s) => s !== "" && s !== ".");
-  if (segs.some((s) => s === "..")) throw new Error(`Chemin refusé : ${raw}`);
+  if (segs.some((s) => s === "..")) throw new Error(`Path refused: ${raw}`);
   return segs.join("/");
 }
 

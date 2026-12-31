@@ -53,7 +53,7 @@ function guardTransport(url: string, headers: Record<string, string>) {
   if (!hasAuth) return;
   const host = /^http:\/\/(?:[^@/]+@)?([^/:]+)/i.exec(url)?.[1] ?? "";
   if (isPrivateHost(host)) return;
-  const e = new Error(`Connexion non chiffrée (http://) vers ${host} : identifiants non envoyés`) as Error & { code: string };
+  const e = new Error(`Unencrypted connection (http://) to ${host}: credentials not sent`) as Error & { code: string };
   e.code = "InsecureTransport";
   throw e;
 }

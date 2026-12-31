@@ -678,7 +678,7 @@ export async function syncRepo(
     if (head && deleted) {
       const tracked = (await git.listFiles({ fs, dir, ref: head, cache: cacheFor(dir) })).length;
       if (isMassDeletion(tracked, deleted)) {
-        throw codeError("MassDeletion", `Synchronisation arrêtée : ${deleted} fichiers suivis sur ${tracked} ont disparu.`, { deleted, tracked });
+        throw codeError("MassDeletion", `Sync stopped: ${deleted} of ${tracked} tracked files have disappeared.`, { deleted, tracked });
       }
     }
 

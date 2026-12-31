@@ -156,7 +156,7 @@ async function ghFetchRetry(
       await sleep(Math.min(1500 * 2 ** i, 15000));
     }
   }
-  throw new Error("Tentatives épuisées (réseau indisponible ?)");
+  throw new Error("Retries exhausted (network unavailable?)");
 }
 
 /** Toutes les requêtes passent par la version avec nouvelles tentatives. */
@@ -213,15 +213,15 @@ async function ghError(res: Response, fallback: string): Promise<string> {
   } catch {/**/ }
 
   const hints: Record<number, string> = {
-    401: "Token invalide ou expiré — reconnecte-toi avec un nouveau token.",
-    403: "Permission refusée — le token doit avoir le scope « repo » (classique) ou « Contents : Read and write » (fine-grained), ou limite de débit atteinte.",
-    404: "Introuvable — vérifie le dépôt/la branche et que le token a accès en écriture à ce dépôt.",
-    409: "Conflit — dépôt vide ou branche modifiée entre-temps.",
+    401: "Invalid or expired token — sign in again with a new token.",
+    403: "Permission denied — the token needs the “repo” scope (classic) or “Contents: Read and write” (fine-grained), or the rate limit was reached.",
+    404: "Not found — check the repository/branch and that the token has write access to it.",
+    409: "Conflict — empty repository or branch changed in the meantime.",
     413: "Contenu trop volumineux pour GitHub.",
-    422: "Données refusées par GitHub (branche non à jour, chemin invalide ou fichier trop gros).",
-    429: "Trop de requêtes — réessaie dans une minute.",
+    422: "Data rejected by GitHub (branch out of date, invalid path or file too large).",
+    429: "Too many requests — try again in a minute.",
   };
-  let hint = hints[res.status] ?? (res.status >= 500 ? "Erreur côté GitHub — réessaie dans un instant." : "");
+  let hint = hints[res.status] ?? (res.status >= 500 ? "GitHub server error — try again shortly." : "");
   if (res.status === 422 && /fast.?forward/i.test(msg)) {
     hint = "La branche a changé pendant l'envoi (ou GitHub n'était pas encore synchronisé) — relance l'envoi.";
   }
@@ -586,14 +586,14 @@ export function GitHubProvider({ children }: { children: React.ReactNode }) {
           tree: entries.map((b) => ({ path: b.path, mode: executable.has(b.path) ? "100755" : "100644", type: "blob", sha: b.sha })),
         }),
       });
-      if (!treeRes.ok) return { ok: false, error: await ghError(treeRes, "Échec de la création de l'arbre") };
+      if (!treeRes.ok) return { ok: false, error: await ghError(treeRes, "Could not create the tree") };
       const treeSha = ((await treeRes.json()) as { sha: string }).sha;
 
       const newCommitRes = await ghFetch(tok, `${base}/git/commits`, {
         method: "POST",
         body: JSON.stringify({ message, tree: treeSha, parents: [commitSha] }),
       });
-      if (!newCommitRes.ok) return { ok: false, error: await ghError(newCommitRes, "Échec de la création du commit") };
+      if (!newCommitRes.ok) return { ok: false, error: await ghError(newCommitRes, "Could not create the commit") };
       const newSha = ((await newCommitRes.json()) as { sha: string }).sha;
 
       const updateRes = await ghFetch(tok, `${base}/git/refs/heads/${ref}`, {
@@ -605,7 +605,7 @@ export function GitHubProvider({ children }: { children: React.ReactNode }) {
         return { ok: true };
       }
 
-      lastErr = await ghError(updateRes, "Échec de la mise à jour de la branche");
+      lastErr = await ghError(updateRes, "Could not update the branch");
       if (updateRes.status === 422 || updateRes.status === 409) {
         lastHead.current = null; // tête connue périmée : on relit la branche
         await sleep(1500 * (attempt + 1));
@@ -613,7 +613,7 @@ export function GitHubProvider({ children }: { children: React.ReactNode }) {
       }
       return { ok: false, error: lastErr };
     }
-    return { ok: false, error: lastErr || "Échec de la mise à jour de la branche" };
+    return { ok: false, error: lastErr || "Could not update the branch" };
   }
 
   /** Stratégie 3 — Git Data API (blob → arbre → commit → branche). */
@@ -629,7 +629,7 @@ export function GitHubProvider({ children }: { children: React.ReactNode }) {
       method: "POST",
       body: JSON.stringify({ content, encoding: "base64" }),
     });
-    if (!blobRes.ok) return { ok: false, error: await ghError(blobRes, "Stratégie 3 : impossible de créer le blob") };
+    if (!blobRes.ok) return { ok: false, error: await ghError(blobRes, "Strategy 3: could not create the blob") };
     const blobSha = ((await blobRes.json()) as { sha: string }).sha;
     return commitTree(tok, repo, branch, [{ path, sha: blobSha }], message);
   }
@@ -643,7 +643,7 @@ export function GitHubProvider({ children }: { children: React.ReactNode }) {
     content: string,
     message: string
   ): Promise<{ ok: boolean; error?: string; strategy?: string }> {
-    if (!token || !selectedRepo) return { ok: false, error: "Non authentifié" };
+    if (!token || !selectedRepo) return { ok: false, error: "Not authenticated" };
 
     const errors: string[] = [];
 
@@ -685,7 +685,7 @@ export function GitHubProvider({ children }: { children: React.ReactNode }) {
 
     return {
       ok: false,
-      error: `Toutes les stratégies ont échoué :\n${errors.join("\n")}`,
+      error: `All strategies failed:\n${errors.join("\n")}`,
     };
   }
 
@@ -702,8 +702,8 @@ export function GitHubProvider({ children }: { children: React.ReactNode }) {
     message: string,
     onProgress?: (done: number, total: number) => void
   ): Promise<{ ok: boolean; error?: string; pushedCount?: number }> {
-    if (!token || !selectedRepo) return { ok: false, error: "Non authentifié" };
-    if (files.length === 0) return { ok: false, error: "Aucun fichier à pousser" };
+    if (!token || !selectedRepo) return { ok: false, error: "Not authenticated" };
+    if (files.length === 0) return { ok: false, error: "No file to push" };
 
     try {
       const repoPath = `/repos/${selectedRepo.full_name}`;
@@ -771,7 +771,7 @@ export function GitHubProvider({ children }: { children: React.ReactNode }) {
     message: string,
     emptyMsg: string
   ): Promise<{ ok: boolean; error?: string; deletedCount?: number; skipped?: string[] }> {
-    if (!token || !selectedRepo) return { ok: false, error: "Non authentifié" };
+    if (!token || !selectedRepo) return { ok: false, error: "Not authenticated" };
     const base = `/repos/${selectedRepo.full_name}`;
     const ref = encPath(currentBranch);
     let lastErr = "";
@@ -809,7 +809,7 @@ export function GitHubProvider({ children }: { children: React.ReactNode }) {
           const wanted = select(rootTree.tree.map((e) => e.path));
           const all = wanted.length === rootTree.tree.length;
           if (!all) {
-            return { ok: false, error: "Dépôt trop volumineux pour cette opération (arborescence tronquée par GitHub)" };
+            return { ok: false, error: "Repository too large for this operation (tree truncated by GitHub)" };
           }
           entries = rootTree.tree.map((e) => ({ path: e.path, mode: e.mode, type: e.type, sha: null }));
           totalCount = rootTree.tree.length;
@@ -864,14 +864,14 @@ export function GitHubProvider({ children }: { children: React.ReactNode }) {
             newTreeRes = await createTree(entries);
           }
         }
-        if (!newTreeRes.ok) return { ok: false, error: await ghError(newTreeRes, "Échec de la création du nouvel arbre") };
+        if (!newTreeRes.ok) return { ok: false, error: await ghError(newTreeRes, "Could not create the new tree") };
         const newTreeSha = ((await newTreeRes.json()) as { sha: string }).sha;
 
         const newCommitRes = await ghFetch(token, `${base}/git/commits`, {
           method: "POST",
           body: JSON.stringify({ message, tree: newTreeSha, parents: [commitSha] }),
         });
-        if (!newCommitRes.ok) return { ok: false, error: await ghError(newCommitRes, "Échec de la création du commit") };
+        if (!newCommitRes.ok) return { ok: false, error: await ghError(newCommitRes, "Could not create the commit") };
         const newCommitSha = ((await newCommitRes.json()) as { sha: string }).sha;
 
         const updateRes = await ghFetch(token, `${base}/git/refs/heads/${ref}`, {
@@ -883,14 +883,14 @@ export function GitHubProvider({ children }: { children: React.ReactNode }) {
           return { ok: true, deletedCount: entries.length, skipped: skipped.length ? skipped : undefined };
         }
 
-        lastErr = await ghError(updateRes, "Échec de la mise à jour de la branche");
+        lastErr = await ghError(updateRes, "Could not update the branch");
         if (updateRes.status === 422 || updateRes.status === 409) {
           await sleep(800 * (attempt + 1));
           continue; // la branche a avancé : on recommence depuis la nouvelle tête
         }
         return { ok: false, error: lastErr };
       }
-      return { ok: false, error: lastErr || "Échec de la mise à jour de la branche" };
+      return { ok: false, error: lastErr || "Could not update the branch" };
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message : String(e) };
     }
@@ -901,7 +901,7 @@ export function GitHubProvider({ children }: { children: React.ReactNode }) {
     message: string
   ): Promise<{ ok: boolean; error?: string; deletedCount?: number; skipped?: string[] }> {
     const cleanDir = dirPath.trim().replace(/^\/+/, "").replace(/\/+$/, "");
-    if (!cleanDir) return { ok: false, error: "Chemin de répertoire invalide" };
+    if (!cleanDir) return { ok: false, error: "Invalid directory path" };
     return removeFromBranch(
       (paths) => paths.filter((p) => p === cleanDir || p.startsWith(`${cleanDir}/`)),
       message,
@@ -928,7 +928,7 @@ export function GitHubProvider({ children }: { children: React.ReactNode }) {
     let needsScope = false;
 
     if (!token) {
-      return { ok: false, deleted, failed: fullNames.map((name) => ({ name, error: "Non authentifié" })), needsScope };
+      return { ok: false, deleted, failed: fullNames.map((name) => ({ name, error: "Not authenticated" })), needsScope };
     }
 
     for (const name of fullNames) {
@@ -938,7 +938,7 @@ export function GitHubProvider({ children }: { children: React.ReactNode }) {
           deleted.push(name);
         } else {
           if (res.status === 403 || res.status === 404) needsScope = true;
-          failed.push({ name, error: await ghError(res, "Échec") });
+          failed.push({ name, error: await ghError(res, "Failed") });
         }
       } catch (e) {
         failed.push({ name, error: e instanceof Error ? e.message : String(e) });

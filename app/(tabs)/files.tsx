@@ -61,7 +61,7 @@ function commonDirPrefix(paths: string[]): string {
 
 const workflowNote = (skipped?: string[]) =>
   skipped && skipped.length
-    ? `\n\n⚠ ${skipped.length} .github/workflows : non supprimé(s) — token sans scope « workflow ».`
+    ? `\n\n⚠ ${skipped.length} .github/workflows: not deleted — token lacks the “workflow” scope.`
     : "";
 
 export default function FilesScreen() {

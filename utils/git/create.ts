@@ -39,24 +39,24 @@ async function createOnGitHub(token: string, name: string, description: string, 
   });
   const json: any = await res.json().catch(() => ({}));
   if (res.ok) return String(json.clone_url);
-  if (res.status === 422) throw new Error(`Un dépôt « ${name} » existe déjà sur ton compte GitHub (ou le nom est invalide).`);
-  if (res.status === 401) throw new Error("Token GitHub invalide ou expiré : reconnecte-toi.");
+  if (res.status === 422) throw new Error(`A repository “${name}” already exists on your GitHub account (or the name is invalid).`);
+  if (res.status === 401) throw new Error("Invalid or expired GitHub token: sign in again.");
   if (res.status === 403 || res.status === 404) {
-    throw new Error("GitHub refuse la création : il faut un token classique avec le scope « repo » (les tokens fine-grained ne peuvent pas créer de dépôt).");
+    throw new Error("GitHub refused the creation: a classic token with the “repo” scope is required (fine-grained tokens cannot create repositories).");
   }
   throw new Error(`GitHub : HTTP ${res.status} — ${json?.message ?? "erreur"}`);
 }
 
 export async function createRepository(o: NewRepoOptions): Promise<Container> {
   const name = slugRepoName(o.name);
-  if (!name) throw new Error("Nom de dépôt invalide (lettres, chiffres, - _ . uniquement).");
+  if (!name) throw new Error("Invalid repository name (letters, digits, - _ . only).");
   const existing = (await loadContainers()).find((c) => c.name.toLowerCase() === name.toLowerCase());
-  if (existing) throw new Error(`Un dépôt local nommé « ${name} » existe déjà.`);
+  if (existing) throw new Error(`A local repository named “${name}” already exists.`);
 
   let url = "";
   if (o.onGitHub) {
     const token = await getGitHubToken();
-    if (!token) throw new Error("Connexion GitHub requise pour créer le dépôt distant.");
+    if (!token) throw new Error("A GitHub connection is required to create the remote repository.");
     url = await createOnGitHub(token, name, o.description ?? "", o.isPrivate);
   }
 

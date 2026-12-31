@@ -103,7 +103,7 @@ function cleanPath(p: unknown): string {
 }
 
 function guardWrite(p: string) {
-  if (!isWritableRelPath(p)) throw new Error(p ? `Écriture interdite dans .git : ${p}` : "Chemin vide ou racine du dépôt : action refusée.");
+  if (!isWritableRelPath(p)) throw new Error(p ? `Writing inside .git is forbidden: ${p}` : "Empty path or repository root: action refused.");
 }
 
 async function readTextFile(dir: string, p: string): Promise<string | null> {

@@ -119,8 +119,8 @@ test("AUDIT-009 : « . » ne désigne plus un chemin supprimable", () => {
   assert.equal(isWritableRelPath(cleanRelPath(".git/config")), false);
   assert.equal(isWritableRelPath(cleanRelPath("./.GIT/hooks")), false);
   assert.equal(isWritableRelPath(cleanRelPath("src/index.ts")), true);
-  assert.throws(() => cleanRelPath("a/../../b"), /refusé/);
-  assert.throws(() => cleanRelPath("..\\secret"), /refusé/);
+  assert.throws(() => cleanRelPath("a/../../b"), /refused/);
+  assert.throws(() => cleanRelPath("..\\secret"), /refused/);
 });
 
 test("AUDIT-008 : les paramètres de route avec « .. » sont refusés", () => {

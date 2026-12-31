@@ -82,9 +82,9 @@ async function fetchWithTimeout(url: string, init: RequestInit, signal?: AbortSi
     return await fetch(url, { ...init, signal: ctrl.signal });
   } catch (e: any) {
     if (signal?.aborted) throw Object.assign(new Error("Aborted"), { name: "AbortError" });
-    if (timedOut) throw aiError(408, "Délai dépassé : le fournisseur IA n'a pas répondu à temps.");
+    if (timedOut) throw aiError(408, "Timed out: the AI provider did not respond in time.");
     // Erreur réseau (connexion coupée, DNS…) : marquée pour une nouvelle tentative.
-    const err = aiError(0, `Réseau indisponible (${String(e?.message ?? e).slice(0, 120)})`);
+    const err = aiError(0, `Network unavailable (${String(e?.message ?? e).slice(0, 120)})`);
     (err as AiErr & { network?: boolean }).network = true;
     throw err;
   } finally {
