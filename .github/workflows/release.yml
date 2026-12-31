@@ -63,7 +63,7 @@ jobs:
     uses: ./.github/workflows/build-apk.yml
     with:
       build_type: release
-      abi: arm64-v8a
+      abi: all
       minify: true
       publish: true
       tag: ${{ needs.version.outputs.tag }}

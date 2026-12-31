@@ -3,7 +3,7 @@
     "name": "Git-Push",
     "slug": "git-agend",
     "version": "1.1.0",
-    "orientation": "portrait",
+    "orientation": "default",
     "icon": "./assets/images/icon.png",
     "scheme": "gitcrush",
     "userInterfaceStyle": "automatic",

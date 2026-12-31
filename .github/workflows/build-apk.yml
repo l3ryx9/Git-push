@@ -16,10 +16,10 @@ on:
         options: [release, debug]
         default: release
       abi:
-        description: "Architecture (arm64-v8a = téléphones récents : build plus rapide et APK plus léger)"
+        description: "Architecture (all = tous les téléphones et tablettes ; arm64-v8a = appareils récents, APK plus léger)"
         type: choice
         options: [arm64-v8a, all]
-        default: arm64-v8a
+        default: all
       minify:
         description: "Réduire / obfusquer le code natif (R8) : APK plus léger. Si R8 fait échouer le build, il est relancé automatiquement sans minification."
         type: boolean
@@ -45,7 +45,7 @@ on:
         default: release
       abi:
         type: string
-        default: arm64-v8a
+        default: all
       minify:
         type: boolean
         default: true
@@ -72,7 +72,7 @@ permissions:
 
 env:
   BUILD_TYPE: ${{ inputs.build_type || 'release' }}
-  ABI: ${{ inputs.abi || 'arm64-v8a' }}
+  ABI: ${{ inputs.abi || 'all' }}
   # Sur un push (sans formulaire), la minification est active ; le build se relance seul sans elle si R8 échoue.
   MINIFY: ${{ (github.event_name != 'workflow_dispatch' || inputs.minify) && 'true' || 'false' }}
   CI: "1"
