@@ -22,8 +22,8 @@ const BUILD = {
   /** Nombre maximum de tentatives avant abandon */
   maxAttempts: parseInt(process.env.MAX_BUILD_ATTEMPTS || '5', 10),
 
-  /** Timeout Gradle en millisecondes (20 min) */
-  gradleTimeoutMs: parseInt(process.env.GRADLE_TIMEOUT_MS || String(20 * 60 * 1000), 10),
+  /** Timeout Gradle en millisecondes (45 min) */
+  gradleTimeoutMs: parseInt(process.env.GRADLE_TIMEOUT_MS || String(45 * 60 * 1000), 10),
 
   /** Options Gradle partagées */
   gradleArgs: [

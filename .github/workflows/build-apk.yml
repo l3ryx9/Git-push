@@ -265,6 +265,7 @@ jobs:
           # 3 essais au plus, mais retryBuild.js ne relance que dans deux cas : échec causé par R8
           # (relance sans minification) ou coupure réseau passagère. Toute autre erreur arrête le build.
           export MAX_BUILD_ATTEMPTS=3
+          export GRADLE_TIMEOUT_MS=$((45 * 60 * 1000))
           node ci/retryBuild.js
 
       - name: Récupérer et vérifier l'APK
