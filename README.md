@@ -35,11 +35,13 @@ Not included: highlighting while typing (colors show in reading mode). Details a
 
 ### Manage your repositories
 - **Clone** a repository (full, or *light*: latest state only, much faster and smaller) from GitHub, GitLab, Gitea / Forgejo or any HTTPS or SSH URL.
+- **Search GitHub** without leaving the app (GitHub tab), then clone the repository you are viewing.
 - **Commit and push**: status, staging, commit, push, pull, merge with conflict resolution, branches, remotes, history and readable diffs.
 - **Advanced Git**: stash, history rewriting, rebase, cherry-pick, line-by-line staging, SSH key — see [`docs/GIT_AVANCE.md`](docs/GIT_AVANCE.md) (French).
 - **Edit** files inside the app.
 - **Upload files or ZIPs** to GitHub, and delete repositories (Files tab).
 - **Issues, pull requests and runs** (GitHub Actions / GitLab CI) — browse and create.
+- **Run a workflow** from the app (GitHub Actions → Run a workflow): pick the branch and the workflow options.
 
 ### Automatic sync
 - When the app opens and/or closes, or **scheduled** (every 15 min to 24 h — Android picks the exact moment).

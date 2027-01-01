@@ -29,7 +29,7 @@ export function forgeParams(ref: ForgeRef, extra: Record<string, string | number
   return out;
 }
 
-export function goForge(screen: "list" | "item" | "new" | "actions" | "run", ref: ForgeRef, extra: Record<string, string | number> = {}) {
+export function goForge(screen: "list" | "item" | "new" | "actions" | "run" | "dispatch", ref: ForgeRef, extra: Record<string, string | number> = {}) {
   router.push({ pathname: `/forge/${screen}`, params: forgeParams(ref, extra) } as any);
 }
 

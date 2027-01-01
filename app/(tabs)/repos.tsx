@@ -181,6 +181,7 @@ export default function ReposScreen() {
               )}
                 <Text style={{ color: colors.mutedForeground, fontSize: 11 }}>{filteredContainers.length}/{containers.length}</Text>
               </View>
+              <Btn label={t("g.ghs.open")} icon="github" onPress={() => router.navigate("/(tabs)/github" as any)} />
             </View>
           }
           ListEmptyComponent={

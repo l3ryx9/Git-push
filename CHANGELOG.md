@@ -1,3 +1,15 @@
+# Lancer un workflow — 1er janvier 2027
+
+- GitHub Actions : bouton « Lancer un workflow » (branche, workflow, options lues dans le fichier, confirmation avant envoi).
+- Non essayé sur appareil ; aucun workflow lancé pendant la vérification.
+
+# Recherche GitHub — 1er janvier 2027
+
+- Nouvel onglet « GitHub » dans la barre du bas (aussi ouvert depuis Dépôts → Chercher sur GitHub) : barre de recherche, page github.com intégrée et bouton « Cloner » sur la page d'un dépôt.
+- Filtres de recherche : langage, étoiles minimum, date de mise à jour, licence, forks, dépôts archivés ; tri par pertinence, étoiles ou date.
+- La page reste sur github.com ; les autres liens sont proposés au navigateur. Aucun jeton n'est transmis à la page.
+- Non essayé sur appareil.
+
 # Audit des bugs — 31 décembre 2026
 
 Rapport : `docs/AUDIT_BUGS_2026-12-31.md`.

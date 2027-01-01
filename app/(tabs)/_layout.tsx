@@ -20,7 +20,7 @@ function TabIcon({ focused, children }: { focused: boolean; children: React.Reac
   return (
     <View
       style={{
-        width: 60,
+        width: 52,
         height: 34,
         borderRadius: 17,
         alignItems: "center",
@@ -92,7 +92,7 @@ export default function TabLayout() {
         ),
         tabBarLabelStyle: {
           fontFamily: "Inter_600SemiBold",
-          fontSize: 11.5,
+          fontSize: 11,
           marginTop: 1,
         },
         // Chaque onglet occupe toute sa colonne : zone tactile bien supérieure à 48 px.
@@ -117,6 +117,17 @@ export default function TabLayout() {
           tabBarIcon: ({ color, focused }) => (
             <TabIcon focused={focused}>
               <Octicons name="repo" size={21} color={color} />
+            </TabIcon>
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="github"
+        options={{
+          title: "GitHub",
+          tabBarIcon: ({ color, focused }) => (
+            <TabIcon focused={focused}>
+              <Feather name="github" size={20} color={color} />
             </TabIcon>
           ),
         }}

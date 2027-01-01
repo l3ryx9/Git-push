@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppBackground } from "@/components/AppBackground";
 import { forgeErrorText, goForge, runColor, runIcon, useForgeRef } from "@/components/ForgeUi";
-import { Empty, ScreenHeader, timeAgo } from "@/components/GitUi";
+import { Btn, Empty, ScreenHeader, timeAgo } from "@/components/GitUi";
 import { useI18n } from "@/context/LanguageContext";
 import { useColors } from "@/hooks/useColors";
 import { listRuns, type Run } from "@/utils/forge";
@@ -34,9 +34,14 @@ export default function ActionsScreen() {
   useFocusEffect(
     useCallback(() => {
       void load();
+      // Un workflow tout juste lancé n'apparaît qu'après quelques secondes.
+      const soon = setTimeout(() => void load(), 4000);
       // Actualisation automatique tant que des exécutions sont en cours.
       const timer = setInterval(() => void load(), 15000);
-      return () => clearInterval(timer);
+      return () => {
+        clearTimeout(soon);
+        clearInterval(timer);
+      };
     }, [load])
   );
 
@@ -44,6 +49,9 @@ export default function ActionsScreen() {
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <AppBackground />
       <ScreenHeader art="forge" title="GitHub Actions" subtitle={ref.project} />
+      <View style={{ paddingHorizontal: 12, paddingVertical: 10 }}>
+        <Btn label={t("f.dispatch.title")} icon="play" variant="primary" onPress={() => goForge("dispatch", ref)} />
+      </View>
       {runs === null ? (
         <ActivityIndicator color={colors.accent} style={{ marginTop: 30 }} />
       ) : (

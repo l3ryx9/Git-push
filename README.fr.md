@@ -22,11 +22,13 @@ Non inclus : la coloration pendant la frappe (les couleurs apparaissent en lectu
 
 ### Gérer tes dépôts
 - **Cloner** un dépôt (complet ou *léger* : dernier état seulement, bien plus rapide et petit), depuis GitHub, GitLab, Gitea / Forgejo ou n'importe quelle URL HTTPS ou SSH.
+- **Chercher sur GitHub** sans quitter l'application (onglet GitHub), puis cloner le dépôt affiché.
 - **Valider et envoyer** : statut, indexation, commit, push, pull, fusion avec résolution de conflits, branches, remotes, historique et diffs lisibles.
 - **Git avancé** : mise de côté, réécriture de l'historique, rebase, cherry-pick, indexation ligne par ligne, clé SSH — voir [`docs/GIT_AVANCE.md`](docs/GIT_AVANCE.md).
 - **Éditer** les fichiers dans l'app.
 - **Envoyer des fichiers ou des ZIP** vers GitHub, et supprimer des dépôts (onglet Fichiers).
 - **Issues, pull requests et exécutions** (GitHub Actions / CI GitLab) consultables et créables.
+- **Lancer un workflow** depuis l'application (GitHub Actions → Lancer un workflow) : choix de la branche et des options.
 
 ### Synchronisation automatique
 - À l'ouverture et/ou à la fermeture de l'app, ou **planifiée** (toutes les 15 min à 24 h, au rythme que choisit Android).

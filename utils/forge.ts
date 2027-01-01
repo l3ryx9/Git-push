@@ -8,6 +8,8 @@
  * dans les fichiers d'une PR) sont traitées ci-dessous.
  */
 
+import { Buffer } from "buffer";
+
 import { webUrlOf } from "./git/sshPure";
 import { isCleartextPublic } from "@/utils/git/safetyPure";
 import { getGitHubToken } from "@/utils/secrets";
@@ -356,6 +358,30 @@ export async function listJobs(ref: ForgeRef, runId: number): Promise<Job[]> {
     completedAt: x.completed_at,
     steps: (x.steps ?? []).map((s: any) => ({ name: s.name, status: s.status, conclusion: s.conclusion, number: s.number })),
   }));
+}
+
+export interface Workflow {
+  id: number;
+  name: string;
+  path: string;
+}
+
+/** Workflows actifs dont le fichier est dans le dépôt. */
+export async function listWorkflows(ref: ForgeRef): Promise<Workflow[]> {
+  const j = await call(ref, `/actions/workflows?per_page=100`);
+  return (j?.workflows ?? [])
+    .filter((w: any) => w.state === "active" && String(w.path).startsWith(".github/workflows/"))
+    .map((w: any) => ({ id: w.id, name: w.name, path: w.path }));
+}
+
+export async function readRepoFile(ref: ForgeRef, path: string, branch: string): Promise<string> {
+  const file = path.split("/").map(encodeURIComponent).join("/");
+  const j = await call(ref, `/contents/${file}?ref=${encodeURIComponent(branch)}`);
+  return Buffer.from(String(j?.content ?? ""), "base64").toString("utf8");
+}
+
+export async function dispatchWorkflow(ref: ForgeRef, workflowId: number, branch: string, inputs: Record<string, string>) {
+  await call(ref, `/actions/workflows/${workflowId}/dispatches`, { method: "POST", body: { ref: branch, inputs } });
 }
 
 export async function rerunRun(ref: ForgeRef, runId: number, failedOnly: boolean) {
