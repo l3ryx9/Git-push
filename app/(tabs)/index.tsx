@@ -282,7 +282,7 @@ export default function HomeScreen() {
       color: colors.accent,
       icon: <Feather name="upload-cloud" size={18} color={colors.accent} />,
       needsRepo: false,
-      go: () => router.push("/(tabs)/files"),
+      go: () => router.push("/upload" as any),
     },
     {
       key: "browse",

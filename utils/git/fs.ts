@@ -291,6 +291,11 @@ function touched(path: unknown) {
   if (writeHook && typeof path === "string") writeHook(path);
 }
 
+/** Écriture faite hors de ce fichier (gestionnaire de fichiers natif) : l'état Git est à recalculer. */
+export function markWritten(path: string) {
+  touched(path);
+}
+
 for (const name of ["writeFile", "mkdir", "rmdir", "rm", "unlink", "symlink"] as const) {
   const orig = (promises as any)[name] as (...a: any[]) => Promise<unknown>;
   (promises as any)[name] = async (...args: any[]) => {

@@ -151,7 +151,7 @@ export default function TabLayout() {
           title: t("tabs.files"),
           tabBarIcon: ({ color, focused }) => (
             <TabIcon focused={focused}>
-              <Feather name="upload-cloud" size={20} color={color} />
+              <Feather name="folder" size={20} color={color} />
             </TabIcon>
           ),
         }}

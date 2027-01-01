@@ -9,7 +9,14 @@
     </intent>
   </queries>
 
-  <application>
+  <!-- Onglet Fichiers : accès au stockage partagé. Android 11+ passe par le réglage
+       « Accès à tous les fichiers » ; avant, par la demande classique. Sans autorisation,
+       seuls les dépôts de l'application restent accessibles. -->
+  <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+  <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+  <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+
+  <application android:requestLegacyExternalStorage="true">
 
     <!-- Tuile des Réglages rapides -->
     <service

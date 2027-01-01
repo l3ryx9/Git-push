@@ -76,7 +76,53 @@ export interface TerminalApi {
   terminalPrepare?(): Promise<{ versions: Record<string, string> | null }>;
 }
 
-export const Native: (NativeApi & TerminalApi) | null = requireOptionalNativeModule<NativeApi & TerminalApi>("GitCrushNative");
+export interface FmNode {
+  name: string;
+  dir: boolean;
+  link: boolean;
+  size: number;
+  mtime: number;
+}
+
+export interface FmItem {
+  path: string;
+  dir: boolean;
+  size: number;
+  encrypted: boolean;
+}
+
+export interface FmReport {
+  done: number;
+  skipped: number;
+  git: number;
+  unsafe: number;
+  cancelled: boolean;
+  errors: string[];
+}
+
+export type FmPolicy = "replace" | "keep" | "skip";
+
+/** Gestionnaire de fichiers (absent des APK construits avant son ajout). */
+export interface FileApi {
+  fmAccess?(): "granted" | "settings" | "runtime";
+  fmOpenAccessSettings?(): void;
+  fmRoots?(): { path: string; kind: "internal" | "sd" }[];
+  fmProgress?(): { files: number; bytes: number; current: string } | null;
+  fmCancel?(): void;
+  fmList?(path: string): Promise<FmNode[]>;
+  fmCreateFolder?(parent: string, name: string): Promise<void>;
+  fmCreateFile?(parent: string, name: string): Promise<void>;
+  fmRename?(path: string, name: string): Promise<void>;
+  fmReadText?(path: string, max: number): Promise<string>;
+  fmWriteText?(path: string, text: string): Promise<void>;
+  fmTransfer?(sources: string[], destination: string, policy: FmPolicy, move: boolean): Promise<FmReport>;
+  fmDelete?(paths: string[]): Promise<FmReport>;
+  fmZip?(sources: string[], destination: string, name: string): Promise<FmReport>;
+  fmEntries?(path: string, password: string | null): Promise<FmItem[]>;
+  fmExtract?(path: string, destination: string, base: string, include: string[], policy: FmPolicy, password: string | null): Promise<FmReport>;
+}
+
+export const Native: (NativeApi & TerminalApi & FileApi) | null = requireOptionalNativeModule<NativeApi & TerminalApi & FileApi>("GitCrushNative");
 
 export function getWatchRules(): WatchRule[] {
   if (!Native) return [];

@@ -26,7 +26,8 @@ Non inclus : la coloration pendant la frappe (les couleurs apparaissent en lectu
 - **Valider et envoyer** : statut, indexation, commit, push, pull, fusion avec résolution de conflits, branches, remotes, historique et diffs lisibles.
 - **Git avancé** : mise de côté, réécriture de l'historique, rebase, cherry-pick, indexation ligne par ligne, clé SSH — voir [`docs/GIT_AVANCE.md`](docs/GIT_AVANCE.md).
 - **Éditer** les fichiers dans l'app.
-- **Envoyer des fichiers ou des ZIP** vers GitHub, et supprimer des dépôts (onglet Fichiers).
+- **Gérer les fichiers** (onglet Fichiers, deux panneaux) : copier, déplacer, renommer et supprimer entre le stockage du téléphone et tes dépôts ; décompresser ZIP, RAR, TAR et 7z ; compresser en ZIP.
+- **Envoyer des fichiers ou des ZIP** vers GitHub, et supprimer des dépôts (icône nuage de l'onglet Fichiers).
 - **Issues, pull requests et exécutions** (GitHub Actions / CI GitLab) consultables et créables.
 - **Lancer un workflow** depuis l'application (GitHub Actions → Lancer un workflow) : choix de la branche et des options.
 
@@ -106,6 +107,7 @@ npm test                 # tests unitaires (Node 22.6+)
 - Aucune télémétrie, aucun serveur Git-Push : l'app n'envoie rien à son auteur.
 - **Ce qui part vers le fournisseur d'IA** : les fichiers que l'assistant lit et les diffs, uniquement quand tu utilises l'IA. Sur un quota gratuit, le fournisseur peut utiliser ces données pour améliorer ses produits. **N'utilise pas l'IA sur des dépôts contenant des secrets.**
 - Le service d'accessibilité (synchro au lancement d'autres apps) est optionnel, désactivé par défaut, et ne lit jamais le contenu de l'écran.
+- **L'accès au stockage** n'est demandé que depuis l'onglet Fichiers, quand tu choisis de l'autoriser. Le gestionnaire copie et décompresse sur le téléphone ; il n'envoie rien. Une fois accordé, cet accès vaut pour toute l'app, y compris les commandes et les scripts de dépôt lancés dans le terminal.
 
 ---
 

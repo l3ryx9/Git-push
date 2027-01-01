@@ -1,3 +1,15 @@
+# Gestionnaire de fichiers — 1er janvier 2027
+
+- Onglet « Fichiers » à deux panneaux : stockage du téléphone et dépôts clonés.
+- Copier, couper, coller, renommer, supprimer (avec confirmation), créer dossiers et fichiers, compresser en ZIP.
+- Décompression ZIP, RAR, TAR (gz, bz2, xz, zst) et 7z ; les archives avec mot de passe sont prises en charge pour le ZIP seulement.
+- Lecture et modification de fichiers texte, aperçu des images.
+- L'envoi de fichiers vers GitHub reste accessible (icône nuage).
+- Nouvelle autorisation « accès à tous les fichiers » (Android 11+) ; Google Play la soumet à approbation et peut la refuser.
+- Écriture sur carte SD non prise en charge sur Android 9.
+- L'accès accordé vaut aussi pour les commandes lancées dans le terminal.
+- Non essayé sur appareil.
+
 # Lancer un workflow — 1er janvier 2027
 
 - GitHub Actions : bouton « Lancer un workflow » (branche, workflow, options lues dans le fichier, confirmation avant envoi).

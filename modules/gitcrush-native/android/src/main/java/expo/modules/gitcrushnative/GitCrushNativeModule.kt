@@ -68,6 +68,9 @@ class GitCrushNativeModule : Module() {
   }
   private val terminal: TerminalRunner by terminalHolder
 
+  // Onglet Fichiers : copier, déplacer, archives (voir FileManager).
+  private val files = FileBridge { context }
+
   private fun linkTarget(path: String): String? = try {
     if (OsConstants.S_ISLNK(Os.lstat(path).st_mode)) Os.readlink(path) else null
   } catch (e: ErrnoException) {
@@ -199,6 +202,28 @@ class GitCrushNativeModule : Module() {
           Base64.encodeToString(answer, Base64.NO_WRAP)
         }
       }
+    }
+
+    // ── Gestionnaire de fichiers ──
+    Function("fmAccess") { files.access() }
+    Function("fmOpenAccessSettings") { files.openAccessSettings() }
+    Function("fmRoots") { files.roots() }
+    Function("fmProgress") { files.progress() }
+    Function("fmCancel") { files.cancel() }
+    AsyncFunction("fmList") Coroutine { path: String -> files.list(path) }
+    AsyncFunction("fmCreateFolder") Coroutine { parent: String, name: String -> files.createFolder(parent, name) }
+    AsyncFunction("fmCreateFile") Coroutine { parent: String, name: String -> files.createFile(parent, name) }
+    AsyncFunction("fmRename") Coroutine { path: String, name: String -> files.rename(path, name) }
+    AsyncFunction("fmReadText") Coroutine { path: String, max: Int -> files.readText(path, max) }
+    AsyncFunction("fmWriteText") Coroutine { path: String, text: String -> files.writeText(path, text) }
+    AsyncFunction("fmTransfer") Coroutine { sources: List<String>, destination: String, policy: String, move: Boolean ->
+      files.transfer(sources, destination, policy, move)
+    }
+    AsyncFunction("fmDelete") Coroutine { paths: List<String> -> files.delete(paths) }
+    AsyncFunction("fmZip") Coroutine { sources: List<String>, destination: String, name: String -> files.zip(sources, destination, name) }
+    AsyncFunction("fmEntries") Coroutine { path: String, password: String? -> files.entries(path, password) }
+    AsyncFunction("fmExtract") Coroutine { path: String, destination: String, base: String, include: List<String>, policy: String, password: String? ->
+      files.extract(path, destination, base, include, policy, password)
     }
 
     // ── HTTP sans vérification SSL (par dépôt) ──

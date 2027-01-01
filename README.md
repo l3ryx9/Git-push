@@ -39,7 +39,8 @@ Not included: highlighting while typing (colors show in reading mode). Details a
 - **Commit and push**: status, staging, commit, push, pull, merge with conflict resolution, branches, remotes, history and readable diffs.
 - **Advanced Git**: stash, history rewriting, rebase, cherry-pick, line-by-line staging, SSH key — see [`docs/GIT_AVANCE.md`](docs/GIT_AVANCE.md) (French).
 - **Edit** files inside the app.
-- **Upload files or ZIPs** to GitHub, and delete repositories (Files tab).
+- **Manage files** (Files tab, two panes): copy, move, rename and delete between phone storage and your repositories; extract ZIP, RAR, TAR and 7z archives; compress to ZIP.
+- **Upload files or ZIPs** to GitHub, and delete repositories (cloud icon in the Files tab).
 - **Issues, pull requests and runs** (GitHub Actions / GitLab CI) — browse and create.
 - **Run a workflow** from the app (GitHub Actions → Run a workflow): pick the branch and the workflow options.
 
@@ -119,6 +120,7 @@ npm test                 # unit tests (Node 22.6+)
 - No telemetry and no Git-Push server: the app sends nothing to its author.
 - **What goes to the AI provider**: the files the assistant reads and the diffs, only when you use AI. On a free quota, the provider may use this data to improve its products. **Do not use AI on repositories that contain secrets.**
 - The accessibility service (sync when other apps open) is optional, off by default, and never reads screen content.
+- **Storage access** is asked only from the Files tab, when you tap to allow it. The file manager copies and extracts on the phone; it uploads nothing. Once granted, the access applies to the whole app, including commands and repository scripts run in the terminal.
 
 ---
 

@@ -20,7 +20,26 @@ android {
   }
 }
 
+// Lecture des archives ZIP, RAR, 7z, TAR (FileManager.java) : libarchive (licence BSD) et sa
+// liaison libarchive-android (Apache 2.0). La 1.1.7 embarque libarchive 3.8.8 (failles RAR
+// corrigées) mais exige compileSdk 37 sans rien utiliser de récent : on reprend son code Java et
+// ses bibliothèques natives sans cette exigence. À remplacer par une dépendance ordinaire quand
+// le projet compilera avec Android 37.
+configurations {
+  libarchive { transitive = false }
+}
+def libarchiveDir = layout.buildDirectory.dir('libarchive').get()
+def unpackLibarchive = tasks.register('unpackLibarchive', Sync) {
+  from({ configurations.libarchive.collect { zipTree(it) } })
+  include 'classes.jar', 'jni/**'
+  into libarchiveDir
+}
+preBuild.dependsOn(unpackLibarchive)
+android.sourceSets.main.jniLibs.srcDir(libarchiveDir.dir('jni'))
+
 dependencies {
   // Client SSH (licence BSD), sans dépendance : utilisé par GitSsh.java.
   implementation 'com.github.mwiede:jsch:2.28.10'
+  libarchive 'me.zhanghai.android.libarchive:library:1.1.7@aar'
+  implementation files(libarchiveDir.file('classes.jar')) { builtBy unpackLibarchive }
 }

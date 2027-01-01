@@ -61,7 +61,7 @@ test("contrastes du texte sur les boutons pleins", () => {
 test("plus de texte blanc sur le vert principal (1,96:1 avant la refonte)", () => {
   const login = read("app/login.tsx");
   assert.match(login, /loginBtnText: \{[^}]*color: colors\.primaryForeground/s);
-  const files = read("app/(tabs)/files.tsx");
+  const files = read("app/upload.tsx");
   assert.match(files, /pushBtnText: \{[^}]*color: colors\.primaryForeground/);
   assert.doesNotMatch(read("app/repo/[id]/index.tsx"), /syncText: \{ color: "#000"/);
 });
